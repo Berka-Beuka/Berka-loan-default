@@ -1,0 +1,16 @@
+main.py
+.vscode
+data
+table_csv
+incloud_monthly_trans_normbyday.csv
+incloud_monthly_trans.csv
+transformed_data/*.csv
+!transformed_data/final_transformed_data.csv
+berka.ows
+__pycache__
+user_tracking.ipynb
+report/*
+!report/after_trans_payment_for_loan.csv
+!report/ori_profit.csv
+!report/report_xgb_threshold_profit.csv
+!report/report_xgb.csv
