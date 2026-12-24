@@ -1,0 +1,59 @@
+{
+  "none": {
+    "name": "평소",
+    "head": "조용한 아침",
+    "body": "시장에 큰 변화가 없습니다.",
+    "tip": "매뉴얼대로 차분히 보세요.",
+    "bars": [5, 5, 5, 5],
+    "score": { "normal_approve": 100, "default_approve": -500, "normal_reject": -30, "default_reject": 0 },
+    "risk_multiplier": 1.00
+  },
+  "war": {
+    "name": "전쟁",
+    "head": "전쟁 발발",
+    "body": "물가가 오르고 소득이 줄어듭니다.",
+    "tip": "부실 손실이 500만 원에서 700만 원으로 커집니다.",
+    "bars": [8, 9, 4, 2],
+    "score": { "normal_approve": 100, "default_approve": -700, "normal_reject": -20, "default_reject": 0 },
+    "payment_multiplier": 1.08,
+    "risk_multiplier": 1.30
+  },
+  "boom": {
+    "name": "호황",
+    "head": "경기 호황",
+    "body": "소득과 소비가 함께 늘고 있습니다.",
+    "tip": "정상 상환 수익이 100만 원에서 130만 원으로 늘어납니다.",
+    "bars": [4, 5, 8, 9],
+    "score": { "normal_approve": 130, "default_approve": -450, "normal_reject": -50, "default_reject": 0 },
+    "risk_multiplier": 0.85
+  },
+  "covid": {
+    "name": "코로나",
+    "head": "코로나 확산, 거리두기 시행",
+    "body": "가게 손님이 줄고 일감이 끊깁니다.",
+    "tip": "자영업·배달처럼 수입이 흔들리는 고객은 최근 입금을 확인하세요.",
+    "bars": [9, 7, 4, 2],
+    "score": { "normal_approve": 80, "default_approve": -650, "normal_reject": -20, "default_reject": 0 },
+    "risk_multiplier": 1.40
+  },
+  "rate_up": {
+    "name": "금리 인상",
+    "head": "기준금리 인상",
+    "body": "기준금리가 0.25%p 올라 매달 갚을 돈이 늘어납니다.",
+    "tip": "고정 지출이 큰 고객은 한 번 더 보세요.",
+    "bars": [3, 5, 7, 9],
+    "score": { "normal_approve": 120, "default_approve": -650, "normal_reject": -40, "default_reject": 0 },
+    "rate_steps": 1,
+    "risk_multiplier": 1.15
+  },
+  "rate_down": {
+    "name": "금리 인하",
+    "head": "기준금리 인하",
+    "body": "기준금리가 0.25%p 내려 매달 갚을 돈이 줄어듭니다.",
+    "tip": "잔액이 이미 바닥난 고객은 여전히 위험합니다.",
+    "bars": [9, 7, 5, 3],
+    "score": { "normal_approve": 180, "default_approve": -500, "normal_reject": -20, "default_reject": 0 },
+    "rate_steps": -1,
+    "risk_multiplier": 0.90
+  }
+}
