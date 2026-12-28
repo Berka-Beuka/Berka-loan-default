@@ -22,10 +22,10 @@ class ApplyEventTest(unittest.TestCase):
 
     def test_rate_change_uses_annuity_formula(self):
         # 금리 0.25%p 인상·인하는 단순 배율이 아니라 원리금균등상환 공식으로 다시 계산한다
-        # 2,000만 원, 36개월, 5.5%는 월 60.39만 원, 5.75%는 60.62만 원
-        loan = {**REAL, "monthly_payment": 60.39, "duration_months": 36}
-        self.assertEqual(apply_event(loan, "rate_up")["monthly_payment"], 60.6)
-        self.assertEqual(apply_event(loan, "rate_down")["monthly_payment"], 60.2)
+        # 2,000만 원, 36개월, 5.5%는 월 60.3918만 원, 5.75%는 60.62만 원, 5.25%는 60.17만 원
+        loan = {**REAL, "monthly_payment": 60.3918, "duration_months": 36}
+        self.assertEqual(apply_event(loan, "rate_up")["monthly_payment"], 60.62)
+        self.assertEqual(apply_event(loan, "rate_down")["monthly_payment"], 60.17)
 
     def test_real_customer_answer_never_changes(self):
         # 어떤 이벤트에서도 실제 고객의 정답(정상/부실)은 그대로여야 한다
