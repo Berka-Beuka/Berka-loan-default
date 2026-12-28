@@ -45,9 +45,9 @@ def apply_event(customer: dict, event: str | None) -> dict:
     setting = EVENTS[event or "none"]
     # 원본 고객 정보는 건드리지 않고 복사본을 고친다 (같은 고객을 다시 채점해도 결과가 같도록)
     result = dict(customer)
-    # 월 상환액은 만 원 단위 소수 첫째 자리까지
+    # 월 상환액은 만 원 단위 소수 둘째 자리(100원)까지. 0.25%p 금리 변화도 보이도록
     result["monthly_payment"] = round(
-        _new_payment(customer["monthly_payment"], customer["duration_months"], setting), 1
+        _new_payment(customer["monthly_payment"], customer["duration_months"], setting), 2
     )
     # 실제 고객의 정답(is_default)은 Berka 실제 기록이라 바꾸지 않는다
     if customer["is_virtual"]:
