@@ -6,7 +6,7 @@ import pandas as pd
 from backend.core.daily_events import get_news, pick_events
 from backend.core.events import EVENTS
 from backend.core.sampler import sample_customers
-from backend.core.scoring import score
+from backend.core.scoring import allowed_decisions, score
 
 # Berka와 같은 구성: 682명 중 부실 76명
 POOL = pd.DataFrame({"loan_id": range(682), "default": [1] * 76 + [0] * 606})
@@ -19,6 +19,8 @@ TABLE = {
     "boom": (130, -450, -50, 0),
     "covid": (80, -650, -20, 0),
 }
+# 사기 고객 승인: 부실 승인의 1.4배 (평소 -500 : -700과 같은 비율)
+SCAMMER_APPROVE = {"none": -700, "rate_up": -910, "rate_down": -700, "war": -980, "boom": -630, "covid": -910}
 
 
 class GameTest(unittest.TestCase):
@@ -50,12 +52,21 @@ class GameTest(unittest.TestCase):
         for event, expected in TABLE.items():
             actual = tuple(score(d, bad, event) for d in ("approve", "reject") for bad in (False, True))
             self.assertEqual(actual, expected, event)
-            for bad in (False, True):
-                self.assertEqual(score("hold", bad, event), -10)
-                self.assertEqual(score("fraud", bad, event), score("reject", bad, event))  # 임시 규칙
+            # 이벤트와 상관없이 같은 점수: 보류, 사기 신고
+            self.assertEqual([score("hold", bad, event) for bad in (False, True)], [-10, 0])
+            self.assertEqual([score("fraud", bad, event) for bad in (False, True)], [-150, -100])
+            for bad in (False, True):  # 사기 고객이면 부실 여부는 상관없다
+                actual = [score(d, bad, event, is_scammer=True) for d in ("approve", "reject", "hold", "fraud")]
+                self.assertEqual(actual, [SCAMMER_APPROVE[event], 0, 0, 50])
         self.assertEqual(score("approve", True), -500)  # 이벤트를 안 넣으면 평소
         with self.assertRaises(KeyError):
             score("승인", False)
+
+    def test_allowed_decisions(self):
+        # 보류는 하루 2번까지, 사기 버튼은 가상 사기 고객이 생길 때까지 꺼 둔다
+        self.assertEqual(allowed_decisions([]), ["approve", "reject", "hold"])
+        self.assertEqual(allowed_decisions(["hold", "approve"]), ["approve", "reject", "hold"])
+        self.assertEqual(allowed_decisions(["hold", "approve", "hold"]), ["approve", "reject"])
 
 
 if __name__ == "__main__":

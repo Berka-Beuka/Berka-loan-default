@@ -1,1 +1,13 @@
-{ "hold": -10 }
+{
+  "max_hold_per_day": 2,
+  "fraud_button": false,
+  "score": {
+    "normal_hold": -10,
+    "default_hold": 0,
+    "normal_fraud": -150,
+    "default_fraud": -100,
+    "scammer_reject": 0,
+    "scammer_hold": 0,
+    "scammer_fraud": 50
+  }
+}
