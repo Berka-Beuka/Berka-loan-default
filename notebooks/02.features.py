@@ -4,6 +4,7 @@
     features.csv       682건 전체, 정답 포함 (학습용)
     customers_30.csv   시연용 30명, 정답 없음 (화면용)
     answers_30.csv     시연용 30명의 정답 (숨길 것)
+금액 단위는 모두 만 원 (소수 둘째 자리 = 100원)
 """
 import sys
 from pathlib import Path
@@ -16,6 +17,11 @@ from backend.core.sampler import sample_customers  # noqa: E402
 
 PROCESSED_DIR = Path("data/processed")
 SEED = 42
+WON_PER_CZK = 50  # Berka 금액 1 = 50원으로 가정
+RENAME = {"amount": "loan_amount", "duration": "duration_months", "payments": "monthly_payment",
+          "bal_last": "balance_now", "in_month_mean": "monthly_income"}
+MONEY_COLS = ["loan_amount", "monthly_payment", "bal_mean", "bal_min", "bal_max", "balance_now",
+              "bal_slope_30d", "monthly_income", "out_month_mean", "net_month_mean"]
 
 
 def balance_slope(g):
@@ -64,6 +70,11 @@ loan_cols = ["loan_id", "account_id", "amount", "duration", "payments",
              "status", "default", "loan_date", "frequency"]
 features = loans[loan_cols].merge(feat, on="account_id", how="left")
 features["payment_burden"] = features["payments"] / features["in_month_mean"]
+
+# 이름은 화면·이벤트 함수와 맞추고 (docs/화면목록.md), 금액은 만 원으로 환산 (비율 계산이 끝난 뒤에)
+features = features.rename(columns=RENAME)
+features[MONEY_COLS] = (features[MONEY_COLS] * WON_PER_CZK / 10_000).round(2)
+features["is_virtual"] = False  # Berka 실제 고객
 
 # 4. 검사: 행 수, 부실 수, 빈 값과 무한대
 assert len(features) == 682 and features["default"].sum() == 76
