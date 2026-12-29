@@ -36,8 +36,8 @@ flowchart LR
 
 | 구분 | 내용 |
 | ---- | ---- |
-| 완료 | Berka 정리, 위험 신호 계산, 고객 30명 뽑기, 경제 이벤트, 채점, 규칙 찾기, 터미널 시연, 화면 예시 |
-| 예정 | SQLite, FastAPI, React 화면, AI 학습과 SHAP, 가상 고객 |
+| 완료 | Berka 정리, 위험 신호 계산, 고객 30명 뽑기, 경제 이벤트, 채점, 규칙 찾기, SQLite 표와 고객 682명 넣기, 게임 저장 함수, 터미널 시연, 화면 예시 |
+| 예정 | FastAPI, React 화면, AI 학습과 SHAP, 가상 고객 |
 
 아직 서버가 없어서 한 게임은 터미널이나 화면 예시로 해 볼 수 있습니다.
 
@@ -52,13 +52,14 @@ pip install pandas numpy scipy scikit-learn
 # 2. 데이터 만들기 (Berka 원본 CSV를 data/raw/에 넣은 뒤 한 번만)
 python notebooks/01.preprocess.py
 python notebooks/02.features.py
+python -m backend.db.setup_db             # data/processed/game.db 만들기
 
 # 3. 터미널에서 게임하기
 python -m backend.demo                     # 한 판, 10명
 python -m backend.demo --days 3 --seed 7   # 세 판 30명, 다른 고객과 이벤트
 
 # 4. 테스트
-python -m unittest backend.core.test_events backend.core.test_game backend.core.test_rules
+python -m unittest backend.core.test_events backend.core.test_game backend.core.test_rules backend.db.test_db backend.db.test_game_store
 ```
 
 `python backend/demo.py`로 실행하면 `backend`를 찾지 못해 오류가 납니다. `-m backend.demo`로 실행하세요.
@@ -81,7 +82,7 @@ python -m unittest backend.core.test_events backend.core.test_game backend.core.
 
 ## 시스템 구조
 
-목표 구조입니다. 저장소, 게임 서버, 화면은 아직 만들지 않았습니다.
+목표 구조입니다. 게임 서버와 화면은 아직 만들지 않았습니다.
 
 무거운 계산은 게임 전에 한 번만 하고, 게임 중에는 저장된 값을 읽습니다.
 
@@ -113,11 +114,16 @@ Berka-loan-default/
 │   │   ├── scoring.py        #   손익 계산, 누를 수 있는 도장
 │   │   ├── rules.py          #   판단 규칙 찾기와 평가
 │   │   └── test_*.py         #   테스트
-│   ├── db/                   # (예정) 표 만들기, 고객 넣기 스크립트
+│   ├── db/
+│   │   ├── schema.sql        #   표 6개
+│   │   ├── setup_db.py       #   표 만들기, 고객 682명 넣기, DB 연결
+│   │   ├── game_store.py     #   게임 시작, 고객 조회, 도장 저장, 리포트 (API가 부르는 함수)
+│   │   └── test_*.py         #   테스트
 │   └── app/                  # (예정) FastAPI 라우트
 ├── frontend/                 # (예정) React 화면
 ├── config/
 │   ├── events.json           # 이벤트별 뉴스 문구, 점수, 상환 부담
+│   ├── personas.json         # 지어낸 이름, 직업, 대출 사연
 │   └── scoring.json          # 보류·사기 점수, 보류 횟수, 사기 버튼 켜기
 ├── docs/                     # 기획, 설계, 리서치 문서
 ├── sql/

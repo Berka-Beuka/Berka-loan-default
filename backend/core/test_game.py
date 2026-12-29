@@ -46,6 +46,9 @@ class GameTest(unittest.TestCase):
     def test_same_seed_gives_same_game(self):
         pd.testing.assert_frame_equal(sample_customers(POOL, 7), sample_customers(POOL, 7))
         self.assertEqual(pick_events(7), pick_events(7))
+        # 표의 행 순서가 달라도 같은 고객 (features.csv와 DB는 순서가 다르다)
+        shuffled = POOL.sample(frac=1, random_state=0)
+        pd.testing.assert_frame_equal(sample_customers(shuffled, 7), sample_customers(POOL, 7))
 
     def test_score(self):
         self.assertEqual(set(TABLE), set(EVENTS))

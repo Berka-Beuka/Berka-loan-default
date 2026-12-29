@@ -11,6 +11,7 @@ def sample_customers(df: pd.DataFrame, seed: int) -> pd.DataFrame:
 
     같은 seed면 항상 같은 결과. 정답(default, status)도 들어 있으니 화면에 보내기 전에 뺄 것.
     """
+    df = df.sort_values("loan_id")  # CSV든 DB든 읽은 순서와 상관없이 같은 고객이 나오게 한다
     rng = np.random.default_rng(seed)
     n_bad = rng.integers(MIN_BAD, MAX_BAD + 1, size=N_DAYS)  # 날마다 부실 인원
     n_good = PER_DAY - n_bad
