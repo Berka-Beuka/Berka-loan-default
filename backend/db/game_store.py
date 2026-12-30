@@ -6,25 +6,31 @@
     POST /games/{id}/decisions            save_decision(conn, game_id, customer_id, decision, seconds, viewed)
     GET  /games/{id}/days/{day}/report    get_report(conn, game_id, day)
     GET  /games/{id}/report               get_total_report(conn, game_id)
+    GET  /games/{id}/days/{day}/report/text  get_report_text(conn, game_id, day)
+    GET  /games/{id}/report/text          get_report_text(conn, game_id)
     POST /games/{id}/manual-items         add_manual_item(conn, game_id, day, text)
 
 conn은 setup_db.connect()로 요청마다 새로 만들고, 끝나면 닫는다.
 잘못된 요청은 GameError를 낸다. e.status가 HTTP 번호, str(e)가 안내 문구.
 돌려주는 값은 그대로 JSON으로 보내도 된다. 정답은 하루 심사를 마친 뒤 리포트에서만 나온다.
 """
+import hashlib
 import json
 import math
 import re
 import secrets
+import threading
 from contextlib import contextmanager
 
 import pandas as pd
 
-from backend.core.compare import behavior, compare_ai, confusion_matrix, customer_map
+from backend.core import writer
+from backend.core.blindspot import find_blind_spots
+from backend.core.compare import behavior, compare_ai, confusion_matrix, customer_map, duel, focus
 from backend.core.daily_events import MANUAL, get_news, pick_events
 from backend.core.events import EVENTS, apply_event
-from backend.core.report import basic_checklist, describe_rules, key_items, wrong_note
-from backend.core.rules import evaluate_rules, find_rules
+from backend.core.report import describe_rules, explain_wrong, key_items
+from backend.core.rules import evaluate_rules, find_rules, matched_rules
 from backend.core.sampler import N_DAYS, PER_DAY, sample_customers
 from backend.core.scoring import CONFIG, allowed_decisions, score
 
@@ -40,6 +46,9 @@ RESULT_ROWS = [
     ("정상 고객을 거절함", "reject", "AC"), ("부실 고객을 거절함", "reject", "BD"),
     ("판단을 보류함", "hold", "ABCD"), ("사기로 신고함", "fraud", "ABCD"),
 ]
+
+
+_text_locks = {}  # {(게임, 날짜): 자물쇠}. 같은 리포트의 글을 동시에 두 번 만들지 않는다
 
 
 class GameError(Exception):
@@ -156,7 +165,7 @@ def get_report(conn, game_id: str, day: int) -> dict:
     return {
         "day": day,
         **report,
-        "manual_options": _manual_options(conn, game_id, rules, rule_items, report["key_items"]["hidden_combos"], today),
+        "manual_options": _manual_options(conn, game_id, rules, rule_items, report["blind_spots"], today),
         "is_last_day": day == N_DAYS,
     }
 
@@ -171,6 +180,34 @@ def get_total_report(conn, game_id: str) -> dict:
         days.append({"day": day, "event": EVENTS[rows[0]["event"]]["name"], "judged": len(judged),
                      "correct": len(judged) - sum(map(_is_wrong, judged)), "profit": sum(h["profit"] for h in rows)})
     return {**report, "days": days}
+
+
+def get_report_text(conn, game_id: str, day: int | None = None) -> dict:
+    """리포트의 글을 LLM으로 쓴다. day가 없으면 3일 종합. 몇 초 걸리므로 리포트와 따로 부른다.
+
+    status  ready(글이 있음) / off(API 키가 없음) / failed(실패. 다시 부르면 다시 시도)
+    items   {자리: 글}. 예: {"wrong_notes.0": "..."}. 근거와 맞지 않아 버린 글은 빠진다
+    """
+    report = get_total_report(conn, game_id) if day is None else get_report(conn, game_id, day)
+    key, model = writer.settings()
+    if not key:
+        return {"status": "off", "summary": "", "items": {}}
+    facts, slot = writer.collect(report), (game_id, day or 0)
+    source = hashlib.sha256(json.dumps([model, writer.PROMPT, facts], ensure_ascii=False).encode()).hexdigest()
+    with _text_locks.setdefault(slot, threading.Lock()):
+        row = conn.execute("SELECT body FROM report_texts WHERE game_id = ? AND day = ? AND source = ?",
+                           (*slot, source)).fetchone()
+        if row:
+            return {"status": "ready", **json.loads(row["body"])}
+        try:
+            body = writer.write(facts)
+        except writer.WriterError as e:
+            print(f"[리포트 글] {e}")
+            return {"status": "failed", "summary": "", "items": {}}
+        with _writing(conn):
+            conn.execute("INSERT OR REPLACE INTO report_texts (game_id, day, source, body) VALUES (?, ?, ?, ?)",
+                         (*slot, source, json.dumps(body, ensure_ascii=False)))
+    return {"status": "ready", **body}
 
 
 def add_manual_item(conn, game_id: str, day: int, text: str) -> dict:
@@ -202,28 +239,32 @@ def _build_report(conn, game_id, day, total=False):
     history = _history(conn, game_id, day)
     today = history if total else [h for h in history if h["day"] == day]
 
-    rules = json.loads(row["rules"]) if row["rules"] else find_rules(history)
-    if not row["rules"]:
+    rules = json.loads(row["rules"]) if row["rules"] else None
+    if rules is None or "tree" not in rules:  # 나무 그림이 없던 때 저장한 규칙은 다시 찾는다
+        rules = find_rules(history)
         with _writing(conn):
             conn.execute("UPDATE game_days SET rules = ? WHERE game_id = ? AND day = ?",
                          (json.dumps(rules, ensure_ascii=False), game_id, day))
     pool = _rule_pool(conn)
-    result = evaluate_rules(rules, [h["loan_id"] for h in history], pool)
+    played = [h["loan_id"] for h in history]
+    result = evaluate_rules(rules, played, pool)
     rule_items = describe_rules(rules, result, history)
-    core = key_items(history, None if total else day, rule_items, pool)
+    core = key_items(history, None if total else day)
+
+    rule_of = matched_rules(rules, history)
 
     rows = [(label, [h["profit"] for h in today if h["decision"] == decision and h["status"] in statuses])
             for label, decision, statuses in RESULT_ROWS]
     return history, rules, rule_items, {
         "nickname": _game(conn, game_id)["nickname"],
         "rules": {"kind": rules["kind"], "estimated": rules["estimated"], "n_used": rules["n_used"],
-                  "match_rate": rules["match_rate"], "items": rules["rules"]},
-        # 규칙마다 status, rule_text, stat_line, cost_or_action, next_check (backend/core/report.py)
+                  "match_rate": rules["match_rate"], "items": rules["rules"], "tree": rules["tree"]},
+        # 규칙마다 status, rule_text, facts (backend/core/report.py)
         "rule_feedback": rule_items,
-        # 핵심 항목 hidden_combos, opportunity_cost, judgment_shift. 슬롯은 위와 같다
+        # 핵심 항목 opportunity_cost, judgment_shift. 칸은 위와 같다
         "key_items": core,
-        # 눈으로 바로 보이는 신호 (연체 이자, 마이너스 잔액)
-        "basic_checklist": basic_checklist(today),
+        # 내 규칙이 놓친 숨은 신호 (backend/core/blindspot.py)
+        "blind_spots": find_blind_spots(rules, history, pool, _upcoming(conn, game_id, day)),
         # 심사하지 않은 실제 고객에게 규칙을 적용한 결과. 경향만 있으면 None
         "auto_result": result and {
             "customers": result["customers"], "approved": result["approved"],
@@ -234,11 +275,13 @@ def _build_report(conn, game_id, day, total=False):
         "cumulative_profit": sum(h["profit"] for h in history),
         "wrong_notes": [{
             "day": h["day"], "name": h["name"], "decision": h["decision"], "outcome": OUTCOME[h["status"]],
-            "note": wrong_note(h),
-        } for h in today if _is_wrong(h)],
+            "seconds": h["seconds"], "viewed": h["viewed"], "my_rule": rule, **explain_wrong(h),
+        } for h, rule in zip(history, rule_of) if (total or h["day"] == day) and _is_wrong(h)],
         # 첫날부터 그날까지의 비교 자료 (backend/core/compare.py)
         "confusion_matrix": confusion_matrix((h["decision"], h["is_default"]) for h in history),
         "ai_comparison": compare_ai(history),  # AI 학습 전이면 None
+        "duel": duel(rules, played, pool),  # 심사하지 않은 실제 고객 전원을 나와 AI가 심사한 결과
+        "focus": focus(rules, history),  # 나와 AI가 무엇을 보고 판단했는지
         "customer_map": customer_map(history),
         "behavior": behavior(history),
     }
@@ -290,11 +333,14 @@ def _progress(conn, game_id, day) -> dict:
 def _history(conn, game_id, day) -> list[dict]:
     """첫날부터 day까지 찍은 도장. 고객 값은 심사할 때 본 그대로(이벤트 반영), 정답도 들어 있다."""
     rows = conn.execute(
-        "SELECT c.*, a.loan_id, a.is_default, a.status, a.risk, a.shap, d.day, d.decision, d.profit, "
+        "SELECT c.*, a.loan_id, a.is_default, a.status, "
+        # 그날 이벤트로 학습한 모델의 값. 없으면 평소 값
+        "COALESCE(s.risk, a.risk) AS risk, COALESCE(s.shap, a.shap) AS shap, d.day, d.decision, d.profit, "
         "d.seconds, d.viewed, g.event "
         "FROM decisions d JOIN customers c ON c.id = d.customer_id "
         "JOIN customer_answers a ON a.customer_id = d.customer_id "
         "JOIN game_days g ON g.game_id = d.game_id AND g.day = d.day "
+        "LEFT JOIN event_scores s ON s.customer_id = d.customer_id AND s.event = g.event "
         "WHERE d.game_id = ? AND d.day <= ? ORDER BY d.rowid", (game_id, day))
     return [apply_event(_parse(dict(r)), r["event"]) for r in rows]
 
@@ -305,14 +351,23 @@ def _parse(row: dict) -> dict:
 
 
 def _rule_pool(conn) -> pd.DataFrame:
-    """규칙과 복합 조건을 평가할 실제 고객 전체."""
+    """규칙과 숨은 신호를 평가할 실제 고객 전체."""
     pool = pd.read_sql_query(
         "SELECT a.loan_id, a.is_default AS \"default\", c.balance_now, c.monthly_income, c.monthly_payment, "
-        "c.loan_amount, c.duration_months, c.balance_avg_6m, c.balance_series, a.shap "
+        "c.loan_amount, c.duration_months, c.balance_avg_6m, c.balance_series, c.transactions, a.risk, a.shap "
         "FROM customers c JOIN customer_answers a ON a.customer_id = c.id WHERE c.is_virtual = 0", conn)
     pool["balance_series"] = pool["balance_series"].map(json.loads)
+    pool["transactions"] = pool["transactions"].map(json.loads)
     pool["shap"] = pool["shap"].map(json.loads, na_action="ignore")
     return pool
+
+
+def _upcoming(conn, game_id, day) -> list[int]:
+    """앞날에 나올 고객의 loan_id. 리포트의 예시로 정답이 새지 않게 뺀다."""
+    rows = conn.execute("SELECT customer_ids FROM game_days WHERE game_id = ? AND day > ?", (game_id, day))
+    ids = [i for r in rows for i in json.loads(r["customer_ids"])]
+    marks = ", ".join("?" * len(ids))
+    return [r["loan_id"] for r in conn.execute(f"SELECT loan_id FROM customer_answers WHERE customer_id IN ({marks})", ids)]
 
 
 def _boss_line(conn, game_id, day) -> str:
@@ -331,10 +386,11 @@ def _manual_texts(conn, game_id) -> list[str]:
     return [r["text"] for r in conn.execute("SELECT text FROM manual_items WHERE game_id = ?", (game_id,))]
 
 
-def _manual_options(conn, game_id, rules, rule_items, combos, today) -> list[str]:
+def _manual_options(conn, game_id, rules, rule_items, spots, today) -> list[str]:
     """매뉴얼 추가 화면에서 고를 문구. 수치 기준이 있는 문구만 넣고, 이미 추가한 문구는 뺀다."""
     options = [r["rule_text"] for r in rule_items if rules["kind"] == "rules" and r["status"] == "valid"][:2]
-    options += [f"{c['rule_text']}이면 거절" for c in combos if c["status"] == "valid"]
+    options += [f"승인 전 확인: {s['text']}" for s in spots if s["status"] == "valid" and s["kind"] == "trap"]
+    options += [f"거절 전 확인: {s['text']}" for s in spots if s["status"] == "valid" and s["kind"] == "missed"]
     event = today[0]["event"]
     ratio = -score("approve", True, event) / score("approve", False, event)
     options.append(f"{EVENTS[event]['name']}: 부실 1명 승인 손실 = 정상 {ratio:.1f}명 승인 수익")

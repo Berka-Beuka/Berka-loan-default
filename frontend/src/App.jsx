@@ -56,6 +56,13 @@ export default function App() {
     return () => { ignore = true; };
   }, [game, day, screen, tries]);
 
+  // 리포트 글은 몇 초 걸려서, 앞 화면에서 미리 만들어 둔다. 실패하면 리포트 화면에서 다시 부른다
+  const isLastDay = data?.is_last_day;
+  useEffect(() => {
+    if (screen === 'analysis') api.getReportText(game, day).catch(() => {});
+    if (screen === 'report' && isLastDay) api.getReportText(game).catch(() => {});
+  }, [game, day, screen, isLastDay]);
+
   const start = async (nickname) => {
     if (starting.current) return;
     starting.current = true;
@@ -87,10 +94,10 @@ export default function App() {
       news: () => <News day={day} event={data.event} onNext={to('manual')} />,
       manual: () => <Manual day={day} manual={data.manual} added={data.added_manual} onNext={to('review')} />,
       analysis: () => <Analysis report={data} onNext={to('report')} />,
-      report: () => <Report report={data} onNext={to(data.is_last_day ? 'totalReport' : 'manualAdd')} />,
+      report: () => <Report game={game} report={data} onNext={to(data.is_last_day ? 'totalReport' : 'manualAdd')} />,
       manualAdd: () => <ManualAdd game={game} day={day} options={data.manual_options} onError={setError}
         onNext={() => go({ day: day + 1, screen: 'boss' })} />,
-      totalReport: () => <TotalReport report={data} onNext={to('end')} />,
+      totalReport: () => <TotalReport game={game} report={data} onNext={to('end')} />,
       end: () => <End report={data} onNext={home} />,
     }[screen]();
   }

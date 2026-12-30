@@ -140,11 +140,11 @@ class GameStoreTest(unittest.TestCase):
         self.assertEqual([d["correct"] for d in total["days"]], [10 - len(r["wrong_notes"]) for r in reports])
         self.assertEqual(total["total_profit"], total["cumulative_profit"])
         self.assertEqual(total["total_profit"], sum(r["total_profit"] for r in reports))
-        self.assertEqual(total["wrong_notes"], [w for r in reports for w in r["wrong_notes"]])
+        # my_rule만 다르다: 하루 리포트는 그날까지, 종합은 3일 전체로 찾은 규칙
+        strip = lambda notes: [{k: v for k, v in w.items() if k != "my_rule"} for w in notes]
+        self.assertEqual(strip(total["wrong_notes"]), strip(w for r in reports for w in r["wrong_notes"]))
         self.assertEqual(sum(r["count"] for r in total["results"]), 30)
-        for i, item in enumerate(total["basic_checklist"]):
-            self.assertEqual(item["count"], sum(r["basic_checklist"][i]["count"] for r in reports))
-        self.assertIn("3일 동안 부실 고객", total["key_items"]["judgment_shift"][1]["stat_line"])
+        self.assertEqual(total["key_items"]["judgment_shift"][1]["facts"][0]["label"], "막은 부실 고객")
         self.assertEqual(get_report(self.conn, self.game, 3), reports[2])  # 하루 리포트는 그대로
 
     def test_ai_result_in_report(self):
@@ -153,12 +153,23 @@ class GameStoreTest(unittest.TestCase):
         self.conn.commit()
         self.play_day(1, lambda c: "approve")
         report = get_report(self.conn, self.game, 1)
-        self.assertEqual(set(report["key_items"]), {"hidden_combos", "opportunity_cost", "judgment_shift"})
-        self.assertEqual([c["count"] for c in report["basic_checklist"]], [0, 0])
+        self.assertEqual(set(report["key_items"]), {"opportunity_cost", "judgment_shift"})
         self.assertTrue(report["wrong_notes"])
         for note in report["wrong_notes"]:
-            self.assertIn("AI 위험도 60.0%", note["note"])
-            self.assertTrue(note["note"].endswith("위험을 높인 요인: 지금 잔액 + 매달 갚을 돈"))
+            self.assertEqual((note["risk"], note["ai_decision"]), (0.6, "reject"))
+            self.assertEqual([f["label"] for f in note["factors"]], ["연체 이자 기록", "지금 잔액", "매달 갚을 돈"])
+
+    def test_risk_follows_event_of_the_day(self):
+        """오답노트의 위험도는 그날 이벤트로 학습한 모델에서 나온다."""
+        self.conn.execute("UPDATE customer_answers SET risk = 0.01, shap = '{}'")
+        self.conn.execute("UPDATE game_days SET event = 'war' WHERE day = 1")
+        for event, risk in (("war", 0.77), ("boom", 0.33)):
+            self.conn.execute("INSERT INTO event_scores SELECT customer_id, ?, ?, ? FROM customer_answers",
+                              (event, risk, json.dumps({"balance_now": 0.9})))
+        self.conn.commit()
+        self.play_day(1, lambda c: "approve")
+        for note in get_report(self.conn, self.game, 1)["wrong_notes"]:
+            self.assertEqual(note["risk"], 0.77)
 
     def test_same_stamp_and_tendency(self):
         self.play_day(1, lambda c: "approve")
@@ -174,6 +185,15 @@ class GameStoreTest(unittest.TestCase):
         self.play_day(1)
         before = get_report(self.conn, self.game, 1)
         self.play_day(2, lambda c: "reject")
+        self.assertEqual(get_report(self.conn, self.game, 1), before)
+
+    def test_rules_saved_before_tree_are_found_again(self):
+        self.play_day(1)
+        before = get_report(self.conn, self.game, 1)
+        old = json.loads(self.conn.execute("SELECT rules FROM game_days WHERE day = 1").fetchone()[0])
+        del old["tree"]
+        self.conn.execute("UPDATE game_days SET rules = ? WHERE day = 1", (json.dumps(old),))
+        self.conn.commit()
         self.assertEqual(get_report(self.conn, self.game, 1), before)
 
     def test_manual(self):
