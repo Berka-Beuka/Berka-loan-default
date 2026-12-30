@@ -151,6 +151,7 @@ Berka-loan-default/
 ├── frontend/                 # (예정) React 화면
 ├── config/
 │   ├── events.json           # 이벤트별 뉴스 문구, 점수, 상환 부담
+│   ├── manual.json           # 기본 심사 매뉴얼 문구
 │   ├── personas.json         # 지어낸 이름, 직업, 대출 사연
 │   └── scoring.json          # 보류·사기 점수, 보류 횟수, 사기 버튼 켜기
 ├── docs/                     # 기획, 설계, 리서치 문서

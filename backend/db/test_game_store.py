@@ -161,6 +161,12 @@ class GameStoreTest(unittest.TestCase):
         add_manual_item(self.conn, self.game, 1, f" {text} ")
         self.assertEqual(get_day(self.conn, self.game, 2)["added_manual"], [text])
         self.assertEqual(get_day(self.conn, self.game, 1)["added_manual"], [])
+        for day in (1, 2):  # 기본 매뉴얼은 추가한 문구와 섞이지 않는다
+            manual = get_day(self.conn, self.game, day)["manual"]
+            self.assertTrue(manual)
+            for item in manual:
+                self.assertEqual(list(item), ["title", "desc"])
+                self.assertTrue(item["title"] and item["desc"])
         self.assertNotIn(text, get_report(self.conn, self.game, 1)["manual_options"])
         self.assertFails(409, add_manual_item, self.game, 1, text)
         self.assertFails(400, add_manual_item, self.game, 1, "  ")
