@@ -24,6 +24,13 @@ def score(decision: str, is_default: bool, event: str | None = None, is_scammer:
     return {**CONFIG["score"], **EVENTS[event or "none"]["score"]}[f"{customer}_{decision}"]
 
 
+def break_even_risk(event: str | None = None) -> float:
+    """승인과 거절의 기대 손익이 같아지는 위험도. 이 값 이상이면 거절이 낫다 (평소 약 0.206)."""
+    gain = score("approve", False, event) - score("reject", False, event)
+    loss = score("reject", True, event) - score("approve", True, event)
+    return gain / (gain + loss)
+
+
 def allowed_decisions(today: list[str]) -> list[str]:
     """오늘 이미 찍은 도장 목록을 받아, 다음 고객에게 누를 수 있는 도장을 반환."""
     allowed = ["approve", "reject"]

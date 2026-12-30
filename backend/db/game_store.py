@@ -19,7 +19,8 @@ from contextlib import contextmanager
 import pandas as pd
 
 from backend.core.daily_events import get_news, pick_events
-from backend.core.events import apply_event
+from backend.core.events import EVENTS, apply_event
+from backend.core.report import basic_checklist, describe_rules, key_items, wrong_note
 from backend.core.rules import evaluate_rules, find_rules
 from backend.core.sampler import N_DAYS, PER_DAY, sample_customers
 from backend.core.scoring import CONFIG, allowed_decisions, score
@@ -146,8 +147,10 @@ def get_report(conn, game_id: str, day: int) -> dict:
         with _writing(conn):
             conn.execute("UPDATE game_days SET rules = ? WHERE game_id = ? AND day = ?",
                          (json.dumps(rules, ensure_ascii=False), game_id, day))
-    result = evaluate_rules(rules, [h["loan_id"] for h in history], _rule_pool(conn))
-    verdicts = result["verdicts"] if result else [None] * len(rules["rules"])
+    pool = _rule_pool(conn)
+    result = evaluate_rules(rules, [h["loan_id"] for h in history], pool)
+    rule_items = describe_rules(rules, result, history)
+    core = key_items(history, day, rule_items, pool)
 
     rows = [(label, [h["profit"] for h in today if h["decision"] == decision and h["status"] in statuses])
             for label, decision, statuses in RESULT_ROWS]
@@ -156,8 +159,12 @@ def get_report(conn, game_id: str, day: int) -> dict:
         "day": day,
         "rules": {"kind": rules["kind"], "estimated": rules["estimated"], "n_used": rules["n_used"],
                   "match_rate": rules["match_rate"], "items": rules["rules"]},
-        # 규칙별 유효 / 무의미. 경향만 있으면 None
-        "rule_feedback": [{"rule": r, "verdict": v} for r, v in zip(rules["rules"], verdicts)],
+        # 규칙마다 status, rule_text, stat_line, cost_or_action, next_check (backend/core/report.py)
+        "rule_feedback": rule_items,
+        # 핵심 항목 hidden_combos, opportunity_cost, judgment_shift. 슬롯은 위와 같다
+        "key_items": core,
+        # 눈으로 바로 보이는 신호 (연체 이자, 마이너스 잔액)
+        "basic_checklist": basic_checklist(today),
         # 심사하지 않은 실제 고객에게 규칙을 적용한 결과. 경향만 있으면 None
         "auto_result": result and {
             "customers": result["customers"], "approved": result["approved"],
@@ -168,9 +175,9 @@ def get_report(conn, game_id: str, day: int) -> dict:
         "cumulative_profit": sum(h["profit"] for h in history),
         "wrong_notes": [{
             "name": h["name"], "decision": h["decision"], "outcome": OUTCOME[h["status"]],
-            "note": f"지금 잔액 {h['balance_now']:,.2f}만 원, 매달 갚을 돈 {h['monthly_payment']:,.2f}만 원",
+            "note": wrong_note(h),
         } for h in wrong],
-        "manual_options": _manual_options(conn, game_id, rules, verdicts, today),
+        "manual_options": _manual_options(conn, game_id, rules, rule_items, core["hidden_combos"], today),
         "is_last_day": day == N_DAYS,
     }
 
@@ -233,20 +240,28 @@ def _progress(conn, game_id, day) -> dict:
 def _history(conn, game_id, day) -> list[dict]:
     """첫날부터 day까지 찍은 도장. 고객 값은 심사할 때 본 그대로(이벤트 반영), 정답도 들어 있다."""
     rows = conn.execute(
-        "SELECT c.*, a.loan_id, a.is_default, a.status, d.day, d.decision, d.profit, g.event "
+        "SELECT c.*, a.loan_id, a.is_default, a.status, a.risk, a.shap, d.day, d.decision, d.profit, g.event "
         "FROM decisions d JOIN customers c ON c.id = d.customer_id "
         "JOIN customer_answers a ON a.customer_id = d.customer_id "
         "JOIN game_days g ON g.game_id = d.game_id AND g.day = d.day "
         "WHERE d.game_id = ? AND d.day <= ? ORDER BY d.rowid", (game_id, day))
-    return [apply_event(dict(r), r["event"]) for r in rows]
+    return [apply_event(_parse(dict(r)), r["event"]) for r in rows]
+
+
+def _parse(row: dict) -> dict:
+    """JSON으로 저장한 칸을 풀어 준다. AI 학습 전이면 shap은 None."""
+    return {**row, **{k: json.loads(row[k]) for k in ("balance_series", "transactions", "shap") if row.get(k)}}
 
 
 def _rule_pool(conn) -> pd.DataFrame:
-    """규칙을 평가할 실제 고객 전체."""
-    return pd.read_sql_query(
+    """규칙과 복합 조건을 평가할 실제 고객 전체."""
+    pool = pd.read_sql_query(
         "SELECT a.loan_id, a.is_default AS \"default\", c.balance_now, c.monthly_income, c.monthly_payment, "
-        "c.loan_amount, c.duration_months FROM customers c JOIN customer_answers a ON a.customer_id = c.id "
-        "WHERE c.is_virtual = 0", conn)
+        "c.loan_amount, c.duration_months, c.balance_avg_6m, c.balance_series, a.shap "
+        "FROM customers c JOIN customer_answers a ON a.customer_id = c.id WHERE c.is_virtual = 0", conn)
+    pool["balance_series"] = pool["balance_series"].map(json.loads)
+    pool["shap"] = pool["shap"].map(json.loads, na_action="ignore")
+    return pool
 
 
 def _boss_line(conn, game_id, day) -> str:
@@ -264,12 +279,16 @@ def _manual_texts(conn, game_id) -> list[str]:
     return [r["text"] for r in conn.execute("SELECT text FROM manual_items WHERE game_id = ?", (game_id,))]
 
 
-def _manual_options(conn, game_id, rules, verdicts, today) -> list[str]:
-    """매뉴얼 추가 화면에서 고를 문구 (화면 예시와 같은 기준). 이미 추가한 문구는 뺀다."""
-    valid = [r for r, v in zip(rules["rules"], verdicts) if rules["kind"] == "rules" and v == "유효"]
-    options = valid[:2] + ["평균 잔액보다 지금 잔액을 먼저 본다", "매달 갚을 돈이 큰 고객은 한 번 더 본다"]
+def _manual_options(conn, game_id, rules, rule_items, combos, today) -> list[str]:
+    """매뉴얼 추가 화면에서 고를 문구. 수치 기준이 있는 문구만 넣고, 이미 추가한 문구는 뺀다."""
+    options = [r["rule_text"] for r in rule_items if rules["kind"] == "rules" and r["status"] == "valid"][:2]
+    options += [f"{c['rule_text']}이면 거절" for c in combos if c["status"] == "valid"]
+    event = today[0]["event"]
+    ratio = -score("approve", True, event) / score("approve", False, event)
+    options.append(f"{EVENTS[event]['name']}: 부실 1명 승인 손실 = 정상 {ratio:.1f}명 승인 수익")
     base = dict(conn.execute("SELECT id, monthly_payment FROM customers").fetchall())
-    if any(h["monthly_payment"] != base[h["id"]] for h in today):
-        options.append("금리나 물가가 바뀐 날은 매달 갚을 돈을 다시 본다")
+    changes = [h["monthly_payment"] / base[h["id"]] - 1 for h in today]
+    if any(abs(c) >= 0.001 for c in changes):
+        options.append(f"{EVENTS[event]['name']}: 매달 갚을 돈이 평균 {sum(changes) / len(changes):+.1%} 바뀐 금액")
     added = _manual_texts(conn, game_id)
     return [o for o in options if o not in added]

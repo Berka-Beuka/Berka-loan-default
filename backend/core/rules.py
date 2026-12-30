@@ -77,6 +77,7 @@ def evaluate_rules(rules: dict, played_ids=(), pool: pd.DataFrame | None = None)
           base_rate     전체 부실률. default_rate가 이보다 낮아야 잘 고른 것
           approved, customers  승인 수 / 적용한 고객 수
           verdicts      규칙별 "유효" / "무의미". rules와 순서가 같다
+          matched       규칙별 {"customers": 해당 고객 수, "defaults": 그중 부실 수}. rules와 순서가 같다
     """
     if not rules["paths"]:
         return None
@@ -85,11 +86,12 @@ def evaluate_rules(rules: dict, played_ids=(), pool: pd.DataFrame | None = None)
     bad = pool["default"] == 1
 
     decision = pd.Series("", index=pool.index)
-    verdicts = []
+    verdicts, matched = [], []
     for path in rules["paths"]:
         mask = _mask(pool, path)
         decision[mask] = path["decision"]
         verdicts.append(_verdict(bad, mask, path["decision"]))
+        matched.append({"customers": int(mask.sum()), "defaults": int((bad & mask).sum())})
 
     # 실제 고객은 부실이 11%뿐이라 그대로 더하면 '전부 승인'이 이득으로 나온다.
     # 그래서 정상·부실 고객의 평균 손익을 따로 구해 게임의 비율로 섞는다.
@@ -103,6 +105,7 @@ def evaluate_rules(rules: dict, played_ids=(), pool: pd.DataFrame | None = None)
         "approved": int(approved.sum()),
         "customers": len(pool),
         "verdicts": verdicts,
+        "matched": matched,
     }
 
 
