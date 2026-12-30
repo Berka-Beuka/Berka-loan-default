@@ -73,6 +73,7 @@ status C와 D는 아직 상환 중인 대출입니다. 결과 문구는 '갚았�
 | 고객 심사 | `GET /games/{id}/days/{day}/customers` | 오늘의 고객 (정답 없음) |
 | 도장 찍기 | `POST /games/{id}/decisions` | 저장 완료, 남은 고객 수 |
 | AI 분석, 리포트 | `GET /games/{id}/days/{day}/report` | 찾은 규칙, 자동 판단, 손익, 오답노트 |
+| 3일 종합 리포트 | `GET /games/{id}/report` | 30명 전체의 손익, 오답노트, DAY별 결과 |
 | 매뉴얼 추가 | `POST /games/{id}/manual-items` | 추가된 매뉴얼 |
 
 리포트는 그날 심사를 모두 마친 뒤에만 열립니다. 같은 고객에게 도장을 두 번 찍는 요청은 거절합니다.

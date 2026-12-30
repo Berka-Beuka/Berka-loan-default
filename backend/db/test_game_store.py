@@ -9,7 +9,7 @@ from pathlib import Path
 from backend.core.events import EVENTS
 from backend.core.scoring import score
 from backend.db.game_store import (GameError, add_manual_item, get_customers, get_day, get_report,
-                                   save_decision, start_game)
+                                   get_total_report, save_decision, start_game)
 from backend.db.setup_db import connect, create_tables
 
 ANSWER_KEYS = {"loan_id", "is_default", "default", "status", "risk", "shap", "draw_number", "profit"}
@@ -125,6 +125,27 @@ class GameStoreTest(unittest.TestCase):
         self.assertEqual(len(report["wrong_notes"]), 10)
         self.assertLessEqual({r["label"] for r in report["results"]},
                              {"만기가 지나도 못 갚음", "갚는 도중 연체", "정상 고객을 거절함"})
+
+    def test_total_report(self):
+        """3일 종합은 하루 리포트 세 개를 더한 것과 같다."""
+        answers, reports = self.answers(), []
+        choices = [by_balance, lambda c: "approve" if answers[c["id"]] else "reject", lambda c: "approve"]
+        for day, choose in enumerate(choices, 1):
+            self.assertFails(409, get_total_report, self.game)
+            self.play_day(day, choose)
+            reports.append(get_report(self.conn, self.game, day))
+        total = get_total_report(self.conn, self.game)
+        json.dumps(total, allow_nan=False)
+        self.assertEqual([d["profit"] for d in total["days"]], [r["total_profit"] for r in reports])
+        self.assertEqual([d["correct"] for d in total["days"]], [10 - len(r["wrong_notes"]) for r in reports])
+        self.assertEqual(total["total_profit"], total["cumulative_profit"])
+        self.assertEqual(total["total_profit"], sum(r["total_profit"] for r in reports))
+        self.assertEqual(total["wrong_notes"], [w for r in reports for w in r["wrong_notes"]])
+        self.assertEqual(sum(r["count"] for r in total["results"]), 30)
+        for i, item in enumerate(total["basic_checklist"]):
+            self.assertEqual(item["count"], sum(r["basic_checklist"][i]["count"] for r in reports))
+        self.assertIn("3일 동안 부실 고객", total["key_items"]["judgment_shift"][1]["stat_line"])
+        self.assertEqual(get_report(self.conn, self.game, 3), reports[2])  # 하루 리포트는 그대로
 
     def test_ai_result_in_report(self):
         shap = {"balance_now": 0.9, "monthly_payment": 0.4, "sanction_cnt": 2.0}

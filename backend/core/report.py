@@ -50,16 +50,19 @@ MAX_COMBOS = 2
 MAX_BAD_RULES = 2
 
 
-def key_items(history: list[dict], day: int, rule_items: list[dict], pool: pd.DataFrame) -> dict:
-    """pool: 실제 고객 전체 (loan_id, default, shap, 화면에 보이는 값). day까지의 history를 쓴다."""
-    today = [h for h in history if h["day"] == day]
+def key_items(history: list[dict], day: int | None, rule_items: list[dict], pool: pd.DataFrame) -> dict:
+    """pool: 실제 고객 전체 (loan_id, default, shap, 화면에 보이는 값). day까지의 history를 쓴다.
+
+    day가 None이면 하루가 아니라 history 전체를 한 번에 본다 (3일 종합 리포트).
+    """
+    today = [h for h in history if day in (None, h["day"])]
     # 정상 고객을 거절한 규칙부터
     bad_rules = sorted((r for r in rule_items if r["status"] == "insignificant"),
                        key=lambda r: "기회비용" not in r["cost_or_action"])
     return {
-        "hidden_combos": hidden_combos(today, [h["loan_id"] for h in history], pool),
+        "hidden_combos": hidden_combos(today, [h["loan_id"] for h in history], pool, "오늘" if day else "3일 동안"),
         "opportunity_cost": [_over_rejection(history), *bad_rules[:MAX_BAD_RULES]],
-        "judgment_shift": [_bias(history), _event_defense(history, day)],
+        "judgment_shift": [_bias(history), _event_defense(history, day) if day else _total_defense(history)],
     }
 
 
@@ -104,8 +107,8 @@ def describe_rules(rules: dict, result: dict | None, history: list[dict]) -> lis
     return items
 
 
-def hidden_combos(today: list[dict], played_ids, pool: pd.DataFrame) -> list[dict]:
-    """오늘 나온 부실 고객에게서 겹친 위험 신호 두 개를 찾아, 심사하지 않은 실제 고객으로 확인한다.
+def hidden_combos(today: list[dict], played_ids, pool: pd.DataFrame, when: str = "오늘") -> list[dict]:
+    """today에 나온 부실 고객에게서 겹친 위험 신호 두 개를 찾아, 심사하지 않은 실제 고객으로 확인한다.
 
     신호는 SHAP 순서로 고르고, 기준값은 SHAP이 위험 쪽으로 바뀌는 지점에서 정한다.
     valid: '둘 다 해당'이 '하나만 해당'보다 부실이 많고, 부실률이 거절이 이득인 선(break_even_risk)도 넘음.
@@ -150,7 +153,7 @@ def hidden_combos(today: list[dict], played_ids, pool: pd.DataFrame) -> list[dic
         items.append(_slots(
             status, f"{_condition(a, cuts[a])} + {_condition(b, cuts[b])}",
             f"둘 다 해당하는 실제 고객 {n}명의 부실률 {rate}, 하나만 해당하는 {n_one}명은 {rate_one}",
-            f"오늘 이 조건의 고객 {len(matched)}명 중 {len(approved)}명 승인, "
+            f"{when} 이 조건의 고객 {len(matched)}명 중 {len(approved)}명 승인, "
             f"승인 손익 {_won(sum(h['profit'] for h in approved))}",
             {"valid": f"두 조건에 모두 걸린 고객의 승인 수를 {len(approved)}명과 비교",
              "insignificant": f"하나만 볼 때와 차이가 없거나 부실률이 거절 이득선 {_pct(break_even_risk())} 미만이라 매뉴얼에서 제외",
@@ -266,26 +269,59 @@ def _bias(history) -> dict:
 
 def _event_defense(history, day) -> dict:
     """날마다 부실 고객을 승인하지 않은 비율(방어율)과, 이벤트 때문에 달라진 손실."""
-    counts = {}  # {날짜: (이벤트, 막은 수, 부실 수)}
+    counts = _defense_counts(history)
+    event, safe, n = counts[day]
+    before = [c for d, c in counts.items() if d < day]
+    name = EVENTS[event]["name"]
+    rate = _pct(safe / n) if n else "-"
+    return _slots(
+        _compare(safe, n, sum(c[1] for c in before), sum(c[2] for c in before)),
+        f"{name}: 부실 고객 {n}명 중 {safe}명 방어",
+        _defense_line(counts), _passed_cost([h for h in history if h["day"] == day]),
+        f"이벤트가 바뀐 판의 방어율을 {rate}와 비교")
+
+
+def _total_defense(history) -> dict:
+    """3일 전체의 방어율과, 마지막 판의 방어율이 앞 판들과 달라졌는지."""
+    counts = _defense_counts(history)
+    *before, (_, safe, n) = [counts[d] for d in sorted(counts)]
+    safe_before, n_before = sum(c[1] for c in before), sum(c[2] for c in before)
+    status = _compare(safe, n, safe_before, n_before)
+    if status == "valid":
+        text = f"마지막 판의 방어율이 앞 판들보다 {'높음' if safe / n > safe_before / n_before else '낮음'}"
+    else:
+        text = "마지막 판의 방어율이 앞 판들과 달라졌다고 확인되지 않음"
+    rates = {d: s / m for d, (_, s, m) in counts.items() if m}
+    worst = min(rates, key=rates.get, default=None)
+    return _slots(
+        status, text,
+        f"3일 동안 부실 고객 {n + n_before}명 중 {safe + safe_before}명 방어, {_defense_line(counts)}",
+        _passed_cost(history),
+        f"방어율이 가장 낮은 {worst}판({EVENTS[counts[worst][0]]['name']})의 {_pct(rates[worst])}와 다음 게임을 비교"
+        if rates else "부실 고객이 나온 판의 방어율을 비교")
+
+
+def _defense_counts(history) -> dict:
+    """{날짜: (이벤트, 막은 수, 부실 수)}"""
+    counts = {}
     for h in history:
         event, safe, n = counts.get(h["day"], (h["event"], 0, 0))
         if h["is_default"]:
             safe, n = safe + (h["decision"] != "approve"), n + 1
         counts[h["day"]] = (event, safe, n)
-    event, safe, n = counts[day]
-    before = [c for d, c in counts.items() if d < day]
-    name = EVENTS[event]["name"]
-    rate = _pct(safe / n) if n else "-"
-    passed = [h for h in history if h["day"] == day and h["is_default"] and h["decision"] == "approve"]
-    loss = sum(h["profit"] for h in passed)
+    return counts
+
+
+def _defense_line(counts) -> str:
+    return "방어율 " + " → ".join(f"{d}판 {EVENTS[e]['name']} {_pct(s / m) if m else '-'}"
+                                  for d, (e, s, m) in sorted(counts.items()))
+
+
+def _passed_cost(rows) -> str:
+    """승인한 부실 고객의 손익을 평소 점수와 비교한 문구."""
+    passed = [h for h in rows if h["is_default"] and h["decision"] == "approve"]
     usual = sum(score("approve", True) for _ in passed)
-    return _slots(
-        _compare(safe, n, sum(c[1] for c in before), sum(c[2] for c in before)),
-        f"{name}: 부실 고객 {n}명 중 {safe}명 방어",
-        "방어율 " + " → ".join(f"{d}판 {EVENTS[e]['name']} {_pct(s / m) if m else '-'}"
-                              for d, (e, s, m) in sorted(counts.items())),
-        f"부실 승인 손익 {_won(loss)} (평소 점수라면 {_won(usual)})",
-        f"이벤트가 바뀐 판의 방어율을 {rate}와 비교")
+    return f"부실 승인 손익 {_won(sum(h['profit'] for h in passed))} (평소 점수라면 {_won(usual)})"
 
 
 def _screen_values(rows: pd.DataFrame) -> pd.DataFrame:

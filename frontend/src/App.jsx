@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from './api.js';
 import { Boss, End, Main, Manual, ManualAdd, News } from './screens.jsx';
 import Review from './Review.jsx';
-import { Analysis, Report } from './Report.jsx';
+import { Analysis, Report, TotalReport } from './Report.jsx';
 
 const SAVE_KEY = 'berka-game';
 // 화면마다 서버에서 받아야 하는 것
 const NEEDS = {
   boss: api.getDay, news: api.getDay, manual: api.getDay, review: null,
-  analysis: api.getReport, report: api.getReport, manualAdd: api.getReport, end: api.getReport,
+  analysis: api.getReport, report: api.getReport, manualAdd: api.getReport,
+  totalReport: api.getTotalReport, end: api.getTotalReport,
 };
 
 function loadSave() {
@@ -86,9 +87,10 @@ export default function App() {
       news: () => <News day={day} event={data.event} onNext={to('manual')} />,
       manual: () => <Manual day={day} manual={data.manual} added={data.added_manual} onNext={to('review')} />,
       analysis: () => <Analysis report={data} onNext={to('report')} />,
-      report: () => <Report report={data} onNext={to(data.is_last_day ? 'end' : 'manualAdd')} />,
+      report: () => <Report report={data} onNext={to(data.is_last_day ? 'totalReport' : 'manualAdd')} />,
       manualAdd: () => <ManualAdd game={game} day={day} options={data.manual_options} onError={setError}
         onNext={() => go({ day: day + 1, screen: 'boss' })} />,
+      totalReport: () => <TotalReport report={data} onNext={to('end')} />,
       end: () => <End report={data} onNext={home} />,
     }[screen]();
   }

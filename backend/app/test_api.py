@@ -72,9 +72,15 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(len(report["customer_map"]), 10 * day)
             self.assertEqual(report["behavior"]["judged"], 10 * day)
             self.assertNotIn("loan_id", all_keys(report))
+            self.assertEqual(self.client.get(f"{self.game}/report").status_code, 200 if day == 3 else 409)
             added = self.client.post(f"{self.game}/manual-items", json={"day": day, "text": f"{day}일차 문구"})
             self.assertEqual(added.status_code, 201)
         self.assertTrue(report["is_last_day"])
+        total = self.client.get(f"{self.game}/report").json()
+        self.assertNotIn("loan_id", all_keys(total))
+        # 첫날부터 세는 값은 마지막 날 리포트와 같다
+        for key in ("rules", "auto_result", "cumulative_profit", "confusion_matrix", "ai_comparison", "customer_map", "behavior"):
+            self.assertEqual(total[key], report[key])
 
     def test_nickname(self):
         self.assertEqual(self.client.post("/games", json={"nickname": "가" * 11}).status_code, 400)
@@ -87,6 +93,7 @@ class ApiTest(unittest.TestCase):
 
     def test_errors(self):
         self.assertEqual(self.client.get("/games/none/days/1").status_code, 404)
+        self.assertEqual(self.client.get("/games/none/report").status_code, 404)
         self.assertEqual(self.client.get(f"{self.game}/days/2").status_code, 409)
         first = self.client.get(f"{self.game}/days/1/customers").json()[0]["id"]
         self.assertEqual(self.stamp(first, "승인").status_code, 400)

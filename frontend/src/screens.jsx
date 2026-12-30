@@ -47,7 +47,7 @@ export function End({ report, onNext }) {
   const line = `${report.nickname}, 3일 동안 ${people}명을 심사해서 ${profitText(total)}이야. `
     + (ai ? `AI였다면 ${profitText(ai.ai_profit)}. ` : '')
     + (total < 0 ? '매뉴얼부터 다시 외워 와.' : '이 정도면 창구를 맡겨도 되겠어.');
-  return <Boss day={report.day} title="3일 심사 마감" line={line} button="처음으로" onNext={onNext} />;
+  return <Boss title="3일 심사 마감" line={line} button="처음으로" onNext={onNext} />;
 }
 
 export function News({ day, event, onNext }) {
