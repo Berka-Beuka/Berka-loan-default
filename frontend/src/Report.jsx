@@ -34,18 +34,25 @@ export function Analysis({ report, onNext }) {
   );
 }
 
-const TABS = [['결과와 오답노트', Results], ['핵심 항목', KeyItems], ['AI와 비교', Compare], ['고객 분포도', CustomerMap], ['내 심사 습관', Behavior]];
+// 탭 이름, 내용, 한 줄 안내
+const TABS = [
+  ['결과와 오답노트', Results, '오늘 심사한 10명의 손익과, 잘못 판단한 고객의 이유입니다.'],
+  ['핵심 항목', KeyItems, '내 규칙이 다른 고객에게도 통하는지, 어떤 판단에서 돈을 잃었는지 보여 줍니다.'],
+  ['AI와 비교', Compare, '첫날부터 심사한 고객을 AI도 똑같이 심사했다면 어땠을지 비교합니다.'],
+  ['고객 분포도', CustomerMap, '첫날부터 심사한 고객입니다. 점 하나가 한 명이고, 왼쪽 위일수록 잔액이 적고 갚을 돈이 벅찹니다.'],
+  ['내 심사 습관', Behavior, '첫날부터 자료를 열어 봤을 때와 오래 고민했을 때 정답률이 달랐는지 비교합니다.'],
+];
 
 export function Report({ report, onNext }) {
   const [tab, setTab] = useState(0);
-  const Body = TABS[tab][1];
+  const [, Body, guide] = TABS[tab];
   return (
     <div className="screen">
       <Header day={report.day} title="리포트" />
       <nav className="tabs">
         {TABS.map(([name], i) => <button key={name} aria-pressed={i === tab} onClick={() => setTab(i)}>{name}</button>)}
       </nav>
-      <div className="report"><Body report={report} /></div>
+      <div className="report"><p className="guide">{guide}</p><Body report={report} /></div>
       <div className="foot"><button className="btn" onClick={onNext}>{report.is_last_day ? '3일 결과 보기' : '매뉴얼에 추가하기'}</button></div>
     </div>
   );
@@ -115,7 +122,7 @@ function Compare({ report }) {
           : <p className="card">AI 학습 결과가 없어 비교할 수 없습니다. (notebooks/03.train.py)</p>}
       </div>
       {ai && (
-        <p>첫날부터 심사한 고객을 AI가 똑같이 심사한 결과입니다. 보류를 뺀 도장 {ai.judged}건 중 <b>{ai.agreed}건</b>이 AI와 같았습니다.
+        <p>보류를 뺀 도장 {ai.judged}건 중 <b>{ai.agreed}건</b>이 AI와 같았습니다.
           AI는 그 고객을 빼고 학습한 모델로 위험도를 구하고, 거절이 이득인 기준을 넘으면 거절합니다.</p>
       )}
     </div>
@@ -224,7 +231,7 @@ function Behavior({ report }) {
   const { items, judged, median_seconds: seconds } = report.behavior;
   return (
     <div className="behavior">
-      <p>첫날부터 보류를 뺀 도장 {judged}건을 자료를 본 방식으로 나눴습니다. 고민한 시간의 중앙값은 <b>{seconds}초</b>입니다.</p>
+      <p>보류를 뺀 도장 {judged}건을 셌습니다. 고민한 시간의 중앙값은 <b>{seconds}초</b>입니다.</p>
       <div className="habits">{items.map((item) => (
         <section key={item.groups[0].label} className="card">
           <Status value={item.status} />
