@@ -18,6 +18,7 @@ from contextlib import contextmanager
 
 import pandas as pd
 
+from backend.core.compare import behavior, compare_ai, confusion_matrix, customer_map
 from backend.core.daily_events import MANUAL, get_news, pick_events
 from backend.core.events import EVENTS, apply_event
 from backend.core.report import basic_checklist, describe_rules, key_items, wrong_note
@@ -178,6 +179,11 @@ def get_report(conn, game_id: str, day: int) -> dict:
             "name": h["name"], "decision": h["decision"], "outcome": OUTCOME[h["status"]],
             "note": wrong_note(h),
         } for h in wrong],
+        # 첫날부터 그날까지의 비교 자료 (backend/core/compare.py)
+        "confusion_matrix": confusion_matrix((h["decision"], h["is_default"]) for h in history),
+        "ai_comparison": compare_ai(history),  # AI 학습 전이면 None
+        "customer_map": customer_map(history),
+        "behavior": behavior(history),
         "manual_options": _manual_options(conn, game_id, rules, rule_items, core["hidden_combos"], today),
         "is_last_day": day == N_DAYS,
     }
@@ -241,7 +247,8 @@ def _progress(conn, game_id, day) -> dict:
 def _history(conn, game_id, day) -> list[dict]:
     """첫날부터 day까지 찍은 도장. 고객 값은 심사할 때 본 그대로(이벤트 반영), 정답도 들어 있다."""
     rows = conn.execute(
-        "SELECT c.*, a.loan_id, a.is_default, a.status, a.risk, a.shap, d.day, d.decision, d.profit, g.event "
+        "SELECT c.*, a.loan_id, a.is_default, a.status, a.risk, a.shap, d.day, d.decision, d.profit, "
+        "d.seconds, d.viewed, g.event "
         "FROM decisions d JOIN customers c ON c.id = d.customer_id "
         "JOIN customer_answers a ON a.customer_id = d.customer_id "
         "JOIN game_days g ON g.game_id = d.game_id AND g.day = d.day "
@@ -251,7 +258,7 @@ def _history(conn, game_id, day) -> list[dict]:
 
 def _parse(row: dict) -> dict:
     """JSON으로 저장한 칸을 풀어 준다. AI 학습 전이면 shap은 None."""
-    return {**row, **{k: json.loads(row[k]) for k in ("balance_series", "transactions", "shap") if row.get(k)}}
+    return {**row, **{k: json.loads(row[k]) for k in ("balance_series", "transactions", "shap", "viewed") if row.get(k)}}
 
 
 def _rule_pool(conn) -> pd.DataFrame:

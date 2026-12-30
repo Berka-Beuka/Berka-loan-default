@@ -2,7 +2,7 @@
 
 핵심 항목 (key_items). 항목마다 고정 슬롯 5개만 돌려준다.
     hidden_combos     화면 값 두 개가 겹칠 때 위험한 조건 (SHAP 상위 신호 → 실제 고객으로 검증)
-    opportunity_cost  정상 고객을 거절해 놓친 돈, 무의미한 규칙
+    opportunity_cost  정상 고객을 거절해 놓친 돈, 유효하지 않은 규칙
     judgment_shift    판단이 한쪽으로 치우쳤는지, 이벤트에 따라 부실을 얼마나 막았는지
 슬롯: status          valid(검증됨) / insignificant(우연과 구분 안 됨) / insufficient_sample(10건 미만)
       rule_text       규칙이나 조건
@@ -22,7 +22,7 @@ from backend.core.rules import MIN_DECISIONS, P_VALUE, _mask
 from backend.core.scoring import break_even_risk, score
 
 KOREAN = {"approve": "승인", "reject": "거절"}
-STATUS = {"유효": "valid", "무의미": "insignificant"}
+STATUS = {"유효": "valid", "유효하지 않음": "insignificant"}
 SIMPLE_SIGNALS = {"sanction_cnt", "neg_balance_cnt"}  # 눈으로 바로 보여서 핵심 항목과 요인에서 뺀다
 # SHAP 신호: (이름, 묶음). 비슷한 신호가 겹치지 않게 묶음마다 하나만 고른다
 SIGNALS = {

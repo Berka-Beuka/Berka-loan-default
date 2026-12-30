@@ -43,7 +43,7 @@ class RulesTest(unittest.TestCase):
         for decision, text in (("approve", "모두 승인했습니다"), ("reject", "모두 거절했습니다")):
             result = find_rules(play(10, lambda c: decision))
             self.assertEqual((result["kind"], result["rules"]), ("all_same", [text]))
-            self.assertEqual(evaluate_rules(result, pool=POOL)["verdicts"], ["무의미"])
+            self.assertEqual(evaluate_rules(result, pool=POOL)["verdicts"], ["유효하지 않음"])
 
     def test_few_decisions_give_tendency(self):
         result = find_rules(play(9, by_balance))
