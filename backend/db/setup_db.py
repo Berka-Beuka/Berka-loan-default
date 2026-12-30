@@ -1,4 +1,4 @@
-"""표 6개를 만들고 실제 고객 682명을 넣는다. 레포 맨 위 폴더에서 실행한다.
+"""표 7개를 만들고 실제 고객 682명을 넣는다. 레포 맨 위 폴더에서 실행한다.
 
     python -m backend.db.setup_db
 
@@ -13,6 +13,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from backend.core.events import EVENTS
 
 ROOT = Path(__file__).resolve().parents[2]
 PROCESSED_DIR = ROOT / "data" / "processed"
@@ -154,18 +156,22 @@ def load_customers(conn, features: pd.DataFrame, trans: pd.DataFrame):
 
 
 def load_ai_scores(conn, scores: pd.DataFrame):
-    """03.train.py 결과를 customer_answers의 risk, shap 칸에 넣는다.
+    """03.train.py 결과를 이벤트별로 event_scores에 넣는다. 평소("none") 값은 customer_answers에도 넣는다.
 
     shap은 {"balance_now": -0.34, ...}. 양수면 위험을 높인 신호, 음수면 낮춘 신호 (로그 오즈).
     """
     in_db = {r[0] for r in conn.execute("SELECT loan_id FROM customer_answers WHERE loan_id IS NOT NULL")}
-    if len(scores) != len(in_db) or set(scores["loan_id"]) != in_db:
-        raise ValueError("ai_scores.csv와 DB의 고객이 다릅니다. notebooks/03.train.py를 다시 실행하세요.")
+    if "event" not in scores or any(len(rows) != len(in_db) or set(rows["loan_id"]) != in_db
+                                    for _, rows in scores.groupby("event")) or set(scores["event"]) != set(EVENTS):
+        raise ValueError("ai_scores.csv의 고객이나 이벤트가 DB와 다릅니다. notebooks/03.train.py를 다시 실행하세요.")
     signals = [c for c in scores.columns if c.startswith("shap_")]
-    rows = [(row["risk"], json.dumps({c.removeprefix("shap_"): row[c] for c in signals}), row["loan_id"])
+    rows = [(row["risk"], json.dumps({c.removeprefix("shap_"): row[c] for c in signals}), row["loan_id"], row["event"])
             for row in scores.to_dict("records")]
     with conn:
-        conn.executemany("UPDATE customer_answers SET risk = ?, shap = ? WHERE loan_id = ?", rows)
+        conn.executemany("INSERT OR REPLACE INTO event_scores (risk, shap, customer_id, event) "
+                         "SELECT ?, ?, customer_id, ?4 FROM customer_answers WHERE loan_id = ?3", rows)
+        conn.executemany("UPDATE customer_answers SET risk = ?, shap = ? WHERE loan_id = ?",
+                         [r[:3] for r in rows if r[3] == "none"])
 
 
 def main():

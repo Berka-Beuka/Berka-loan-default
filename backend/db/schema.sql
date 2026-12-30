@@ -1,4 +1,4 @@
--- 대출 심사 게임 표 6개 (docs/backend.md "DB 표"). 금액은 모두 만 원.
+-- 대출 심사 게임 표 7개 (docs/backend.md "DB 표"). 금액은 모두 만 원.
 -- 정답은 customer_answers에만 둔다. customers는 그대로 화면에 보내도 되는 값만 담는다.
 
 CREATE TABLE IF NOT EXISTS customers (
@@ -22,9 +22,18 @@ CREATE TABLE IF NOT EXISTS customer_answers (
     loan_id     INTEGER UNIQUE,         -- Berka 원본 번호 (공개 데이터라 정답을 찾을 수 있어 숨긴다). 가상 고객은 NULL
     is_default  INTEGER CHECK (is_default IN (0, 1)),
     status      TEXT CHECK (status IN ('A', 'B', 'C', 'D')),
-    risk        REAL,                   -- AI 위험도 0~1 (AI 학습 뒤에 채움)
+    risk        REAL,                   -- 평소 모델의 AI 위험도 0~1 (AI 학습 뒤에 채움)
     shap        TEXT,                   -- JSON (AI 학습 뒤에 채움)
     draw_number REAL                    -- 가상 고객 추첨 번호 0~1
+);
+
+-- 이벤트마다 따로 학습한 모델의 결과. 정답과 마찬가지로 숨긴다
+CREATE TABLE IF NOT EXISTS event_scores (
+    customer_id TEXT NOT NULL REFERENCES customers (id),
+    event       TEXT NOT NULL,          -- config/events.json의 이름
+    risk        REAL NOT NULL,
+    shap        TEXT NOT NULL,          -- JSON
+    PRIMARY KEY (customer_id, event)
 );
 
 CREATE TABLE IF NOT EXISTS games (

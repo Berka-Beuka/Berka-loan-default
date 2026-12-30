@@ -290,11 +290,14 @@ def _progress(conn, game_id, day) -> dict:
 def _history(conn, game_id, day) -> list[dict]:
     """첫날부터 day까지 찍은 도장. 고객 값은 심사할 때 본 그대로(이벤트 반영), 정답도 들어 있다."""
     rows = conn.execute(
-        "SELECT c.*, a.loan_id, a.is_default, a.status, a.risk, a.shap, d.day, d.decision, d.profit, "
+        "SELECT c.*, a.loan_id, a.is_default, a.status, "
+        # 그날 이벤트로 학습한 모델의 값. 없으면 평소 값
+        "COALESCE(s.risk, a.risk) AS risk, COALESCE(s.shap, a.shap) AS shap, d.day, d.decision, d.profit, "
         "d.seconds, d.viewed, g.event "
         "FROM decisions d JOIN customers c ON c.id = d.customer_id "
         "JOIN customer_answers a ON a.customer_id = d.customer_id "
         "JOIN game_days g ON g.game_id = d.game_id AND g.day = d.day "
+        "LEFT JOIN event_scores s ON s.customer_id = d.customer_id AND s.event = g.event "
         "WHERE d.game_id = ? AND d.day <= ? ORDER BY d.rowid", (game_id, day))
     return [apply_event(_parse(dict(r)), r["event"]) for r in rows]
 

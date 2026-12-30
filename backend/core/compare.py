@@ -22,7 +22,7 @@ def confusion_matrix(rows) -> dict:
 def compare_ai(history: list[dict]) -> dict | None:
     """같은 고객을 AI가 심사했다면. 위험도가 그날 이벤트의 손익 기준 이상이면 거절한다. AI 결과가 없으면 None.
 
-    위험도는 그 고객을 빼고 학습한 모델에서 나온 값이라 AI도 답을 미리 본 것이 아니다.
+    위험도는 그날 이벤트에 맞춰, 그 고객을 빼고 학습한 모델에서 나온 값이라 AI도 답을 미리 본 것이 아니다.
     """
     if any(h["risk"] is None for h in history):
         return None

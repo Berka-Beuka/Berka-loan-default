@@ -160,6 +160,18 @@ class GameStoreTest(unittest.TestCase):
             self.assertIn("AI 위험도 60.0%", note["note"])
             self.assertTrue(note["note"].endswith("위험을 높인 요인: 지금 잔액 + 매달 갚을 돈"))
 
+    def test_risk_follows_event_of_the_day(self):
+        """오답노트의 위험도는 그날 이벤트로 학습한 모델에서 나온다."""
+        self.conn.execute("UPDATE customer_answers SET risk = 0.01, shap = '{}'")
+        self.conn.execute("UPDATE game_days SET event = 'war' WHERE day = 1")
+        for event, risk in (("war", 0.77), ("boom", 0.33)):
+            self.conn.execute("INSERT INTO event_scores SELECT customer_id, ?, ?, ? FROM customer_answers",
+                              (event, risk, json.dumps({"balance_now": 0.9})))
+        self.conn.commit()
+        self.play_day(1, lambda c: "approve")
+        for note in get_report(self.conn, self.game, 1)["wrong_notes"]:
+            self.assertIn("AI 위험도 77.0%", note["note"])
+
     def test_same_stamp_and_tendency(self):
         self.play_day(1, lambda c: "approve")
         self.assertEqual(get_report(self.conn, self.game, 1)["rules"]["kind"], "all_same")

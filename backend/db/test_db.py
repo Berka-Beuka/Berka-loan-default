@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from backend.core.events import EVENTS
 from backend.db.setup_db import (connect, create_tables, load_ai_scores, load_customers, make_personas,
                                  summarize_account)
 
@@ -54,10 +55,10 @@ class DbTest(unittest.TestCase):
         self.conn.execute("INSERT INTO decisions (game_id, day, customer_id, decision, seconds, profit) "
                           "VALUES ('g1', 1, ?, ?, 5, 100)", (customer_id, decision))
 
-    def test_six_tables(self):
+    def test_tables(self):
         tables = {r["name"] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.assertEqual(tables, {"customers", "customer_answers", "games", "game_days",
-                                  "decisions", "manual_items"})
+                                  "decisions", "manual_items", "event_scores"})
 
     def test_customers_have_no_answer(self):
         # 화면 명세(docs/화면목록.md)에 있는 칸만 있어야 한다. 칸을 늘릴 때 정답이 새지 않는지 확인할 것
@@ -93,7 +94,13 @@ class DbTest(unittest.TestCase):
         self.play()
         scores = pd.DataFrame({"loan_id": [5002, 5001], "risk": [0.7, 0.1],
                                "shap_balance_now": [0.9, -0.4], "shap_bal_min": [0.2, 0.0]})
-        load_ai_scores(self.conn, scores)
+        by_event = [scores.assign(event=e, risk=scores["risk"] + 0.01 * i) for i, e in enumerate(EVENTS)]
+        load_ai_scores(self.conn, pd.concat(by_event))
+        for i, event in enumerate(EVENTS):
+            rows = self.conn.execute("SELECT loan_id, s.risk FROM event_scores s JOIN customer_answers USING (customer_id) "
+                                     "WHERE event = ? ORDER BY loan_id", (event,)).fetchall()
+            self.assertEqual([(r[0], round(r[1], 2)) for r in rows],
+                             [(5001, round(0.1 + 0.01 * i, 2)), (5002, round(0.7 + 0.01 * i, 2))])
         rows = self.conn.execute("SELECT loan_id, risk, shap FROM customer_answers ORDER BY loan_id").fetchall()
         self.assertEqual([(r["loan_id"], r["risk"], json.loads(r["shap"])) for r in rows], [
             (5001, 0.1, {"balance_now": -0.4, "bal_min": 0.0}),
@@ -102,8 +109,13 @@ class DbTest(unittest.TestCase):
 
     def test_ai_scores_for_other_customers_are_rejected(self):
         for loan_ids in ([5001], [5001, 9999], [5001, 5001]):
-            scores = pd.DataFrame({"loan_id": loan_ids, "risk": 0.5, "shap_balance_now": 0.1})
+            scores = pd.concat([pd.DataFrame({"loan_id": loan_ids, "event": e, "risk": 0.5, "shap_balance_now": 0.1})
+                                for e in EVENTS])
             with self.subTest(loan_ids=loan_ids), self.assertRaises(ValueError):
+                load_ai_scores(self.conn, scores)
+        one_event = pd.DataFrame({"loan_id": [5001, 5002], "event": "none", "risk": 0.5, "shap_balance_now": 0.1})
+        for scores in (one_event, one_event.drop(columns="event")):  # 이벤트가 빠진 파일, 예전 형식의 파일
+            with self.assertRaises(ValueError):
                 load_ai_scores(self.conn, scores)
         self.assertEqual(self.conn.execute(
             "SELECT COUNT(*) FROM customer_answers WHERE risk IS NOT NULL").fetchone()[0], 0)
