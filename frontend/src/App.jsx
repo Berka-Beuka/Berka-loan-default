@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from './api.js';
 import { Boss, End, Main, Manual, ManualAdd, News } from './screens.jsx';
 import Review from './Review.jsx';
-import { Analysis, Report } from './Report.jsx';
+import { Analysis, Report, TotalReport } from './Report.jsx';
 
 const SAVE_KEY = 'berka-game';
 // 화면마다 서버에서 받아야 하는 것
 const NEEDS = {
   boss: api.getDay, news: api.getDay, manual: api.getDay, review: null,
-  analysis: api.getReport, report: api.getReport, manualAdd: api.getReport, end: api.getReport,
+  analysis: api.getReport, report: api.getReport, manualAdd: api.getReport,
+  totalReport: api.getTotalReport, end: api.getTotalReport,
 };
 
 function loadSave() {
@@ -55,12 +56,13 @@ export default function App() {
     return () => { ignore = true; };
   }, [game, day, screen, tries]);
 
-  const start = async () => {
+  const start = async (nickname) => {
     if (starting.current) return;
     starting.current = true;
     setError(null);
     try {
-      go({ game: (await api.startGame()).game_id, day: 1, screen: 'boss' });
+      const started = await api.startGame(nickname); // 비우면 서버가 사용자1, 사용자2를 붙인다
+      go({ game: started.game_id, nickname: started.nickname, day: 1, screen: 'boss' });
     } catch (e) {
       setError(e);
     }
@@ -74,7 +76,7 @@ export default function App() {
   let view;
   if (screen === 'main') {
     const save = loadSave();
-    view = <Main onStart={start} onResume={save && save.screen !== 'end' ? () => go(save) : null} />;
+    view = <Main onStart={start} onResume={save && save.screen !== 'end' ? () => go(save) : null} lastPlayer={save?.nickname} />;
   } else if (screen === 'review') {
     view = <Review key={`${game}-${day}`} game={game} day={day} onDone={to('analysis')} onError={setError} />;
   } else if (!data) {
@@ -85,9 +87,10 @@ export default function App() {
       news: () => <News day={day} event={data.event} onNext={to('manual')} />,
       manual: () => <Manual day={day} manual={data.manual} added={data.added_manual} onNext={to('review')} />,
       analysis: () => <Analysis report={data} onNext={to('report')} />,
-      report: () => <Report report={data} onNext={to(data.is_last_day ? 'end' : 'manualAdd')} />,
+      report: () => <Report report={data} onNext={to(data.is_last_day ? 'totalReport' : 'manualAdd')} />,
       manualAdd: () => <ManualAdd game={game} day={day} options={data.manual_options} onError={setError}
         onNext={() => go({ day: day + 1, screen: 'boss' })} />,
+      totalReport: () => <TotalReport report={data} onNext={to('end')} />,
       end: () => <End report={data} onNext={home} />,
     }[screen]();
   }

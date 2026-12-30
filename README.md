@@ -58,6 +58,7 @@ python -m backend.demo --days 3 --seed 7
 ```mermaid
 flowchart LR
     A[지점장 호출] --> B[경제 뉴스] --> C[심사 매뉴얼] --> D[고객 10명 심사<br/>승인 / 거절 / 보류] --> E[AI 분석과 리포트<br/>내 규칙, AI와 비교] --> F[매뉴얼 추가]
+    E -. 3판을 마치면 .-> G[3일 종합 리포트<br/>30명 전체 결과]
     F -. 다음 판, 총 3판 .-> A
 ```
 
@@ -84,6 +85,8 @@ flowchart LR
 | 고객 분포도 | 지금 잔액과 상환 부담으로 본 고객들의 실제 결과 |
 | 내 심사 습관 | 펼쳐 본 자료와 고민한 시간에 따른 정답률 |
 
+3판을 모두 마치면 같은 내용을 30명 전체로 모은 **3일 종합 리포트**가 나옵니다. DAY별 손익과 맞힌 건수, 3일치 오답노트를 함께 보여 줍니다.
+
 규칙과 습관에는 세 가지 상태를 붙입니다.
 
 - **검증됨**: 우연으로 보기 어려운 차이가 있음
@@ -94,7 +97,7 @@ flowchart LR
 
 ## 데이터
 
-[Berka 데이터셋(PKDD'99 Financial)](https://relational.fit.cvut.cz/dataset/Financial)의 대출 682건을 씁니다.
+[Berka 데이터셋(PKDD'99 Financial)](https://www.kaggle.com/datasets/marceloventura/the-berka-dataset)의 대출 682건을 씁니다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -138,7 +141,7 @@ Berka-loan-default/
 ├── backend/
 │   ├── core/               # 고객 뽑기, 이벤트, 채점, 규칙 찾기, 리포트 계산
 │   ├── db/                 # 표 만들기, 게임 저장과 조회
-│   ├── app/                # FastAPI 서버 (API 6개)
+│   ├── app/                # FastAPI 서버 (API 7개)
 │   └── demo.py             # 터미널 시연
 ├── frontend/               # React 화면
 ├── config/                 # 이벤트, 점수, 매뉴얼 문구, 지어낸 이름과 사연

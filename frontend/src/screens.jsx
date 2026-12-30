@@ -3,7 +3,8 @@ import { addManualItem } from './api.js';
 import { profitText } from './format.js';
 import { Header, Sprite } from './ui.jsx';
 
-export function Main({ onStart, onResume }) {
+export function Main({ onStart, onResume, lastPlayer }) {
+  const [nickname, setNickname] = useState('');
   return (
     <div className="screen main">
       <div className="main-body">
@@ -11,10 +12,13 @@ export function Main({ onStart, onResume }) {
           <h1>대출 심사 게임</h1>
           <p className="lead">통장을 읽고, 빌려줄지 말지 결정하세요.</p>
           <p className="notice">고객의 통장과 대출은 체코 은행의 실제 기록(Berka)입니다. 금액은 원본 1을 50원으로 바꿨고, 이름·직업·사연은 지어낸 값입니다.</p>
-          <div className="buttons">
-            <button className="btn yellow big" onClick={onStart}>{onResume ? '새로 시작' : '시작'}</button>
-            {onResume && <button className="btn green big" onClick={onResume}>이어하기</button>}
-          </div>
+          <form onSubmit={(e) => { e.preventDefault(); onStart(nickname); }}>
+            <label>닉네임
+              <input value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={10} placeholder="비우면 사용자1, 2…" autoComplete="off" />
+            </label>
+            <button className="btn yellow big">{onResume ? '새로 시작' : '시작'}</button>
+          </form>
+          {onResume && <button className="btn green" onClick={onResume}>{lastPlayer ? `${lastPlayer} 이어하기` : '이어하기'}</button>}
         </div>
         <Sprite name="bank" label="은행 건물" width={520} />
       </div>
@@ -40,10 +44,10 @@ export function End({ report, onNext }) {
   const total = report.cumulative_profit;
   const ai = report.ai_comparison;
   const people = Object.values(report.confusion_matrix).reduce((a, b) => a + b, 0);
-  const line = `3일 동안 ${people}명을 심사해서 ${profitText(total)}이야. `
+  const line = `${report.nickname}, 3일 동안 ${people}명을 심사해서 ${profitText(total)}이야. `
     + (ai ? `AI였다면 ${profitText(ai.ai_profit)}. ` : '')
     + (total < 0 ? '매뉴얼부터 다시 외워 와.' : '이 정도면 창구를 맡겨도 되겠어.');
-  return <Boss day={report.day} title="3일 심사 마감" line={line} button="처음으로" onNext={onNext} />;
+  return <Boss title="3일 심사 마감" line={line} button="처음으로" onNext={onNext} />;
 }
 
 export function News({ day, event, onNext }) {

@@ -39,7 +39,10 @@ button:focus-visible, input:focus-visible { outline: 4px solid var(--yellow); ou
 .main h1 { font-size: 84px; }
 .main .lead { font-size: 26px; }
 .main .notice { width: 520px; font-size: 18px; color: var(--mist); }
-.main .buttons { display: flex; gap: 16px; margin-top: 12px; }
+.main-text { gap: 22px; }
+.main form { display: flex; align-items: flex-end; gap: 16px; }
+.main label { display: flex; flex-direction: column; gap: 6px; font-size: 20px; }
+.main input { width: 330px; height: 76px; padding: 0 18px; border: 4px solid var(--yellow); background: #fff; color: var(--ink); font: 28px 'IBM Plex Sans KR', sans-serif; }
 .ground { height: 88px; background: var(--green); }
 
 .boss-room { flex: 1; min-height: 0; background: var(--mist); display: flex; justify-content: center; align-items: flex-end; }

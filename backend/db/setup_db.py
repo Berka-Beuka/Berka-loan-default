@@ -46,6 +46,13 @@ def connect(path=DB_PATH, create=False) -> sqlite3.Connection:
 
 def create_tables(conn):
     conn.executescript((Path(__file__).parent / "schema.sql").read_text(encoding="utf-8"))
+    # 닉네임 칸이 없던 때 만든 DB는 플레이 기록을 남긴 채 칸을 더하고, 시작한 순서대로 사용자1, 사용자2를 붙인다
+    if "nickname" not in {row[1] for row in conn.execute("PRAGMA table_info(games)")}:
+        conn.execute("ALTER TABLE games ADD COLUMN nickname TEXT NOT NULL DEFAULT ''")
+        games = conn.execute("SELECT id FROM games ORDER BY created_at, rowid").fetchall()
+        conn.executemany("UPDATE games SET nickname = ? WHERE id = ?",
+                         [(f"사용자{i}", game[0]) for i, game in enumerate(games, 1)])
+        conn.commit()
 
 
 def transaction_label(purpose, method) -> str:

@@ -103,6 +103,17 @@ class ReportTest(unittest.TestCase):
         self.assertEqual((event["status"], event["stat_line"]), ("valid", "방어율 1판 평소 100.0% → 2판 전쟁 0.0%"))
         self.assertIn("-5,600만 원 (평소 점수라면 -4,000만 원)", event["cost_or_action"])
 
+    def test_total(self):
+        bad = POOL[POOL["default"] == 1]
+        history = play(bad.head(8), lambda c: "reject") + play(bad.iloc[8:16], lambda c: "approve", "war", 2)
+        core = report(history, day=None)[1]
+        self.assertIn("3일 동안 이 조건의 고객", core["hidden_combos"][0]["cost_or_action"])
+        event = core["judgment_shift"][1]
+        self.assertEqual(list(event), SLOTS)
+        self.assertEqual((event["status"], event["rule_text"]), ("valid", "마지막 판의 방어율이 앞 판들보다 낮음"))
+        self.assertIn("부실 고객 16명 중 8명 방어", event["stat_line"])
+        self.assertIn("가장 낮은 2판(전쟁)의 0.0%", event["next_check"])
+
     def test_wrong_note(self):
         h = {"decision": "approve", "event": "none", "profit": -500, "risk": 0.4, "balance_now": 10,
              "balance_series": [5, -3, 10],

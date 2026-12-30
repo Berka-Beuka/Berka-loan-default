@@ -1,7 +1,8 @@
 import sprites from './sprites.json';
 
+/** day가 없으면 3일 전체를 다루는 화면 */
 export function Header({ day, title, right }) {
-  return <header className="header"><span className="day">DAY {day}</span><span>{title}</span><span className="right">{right}</span></header>;
+  return <header className="header"><span className="day">{day ? `DAY ${day}` : '3일 전체'}</span><span>{title}</span><span className="right">{right}</span></header>;
 }
 
 /** 도트 그림. sprites.json은 화면 예시 HTML의 그림을 [x, y, 너비, 높이, 색]으로 옮긴 것 */

@@ -43,17 +43,35 @@ const TABS = [
   ['내 심사 습관', Behavior, '첫날부터 자료를 열어 봤을 때와 오래 고민했을 때 정답률이 달랐는지 비교합니다.'],
 ];
 
+// 3일 종합 리포트의 탭. 앞의 두 개만 다르고 나머지는 하루 리포트와 같다
+const TOTAL_TABS = [
+  ['3일 결과', TotalResults, '3일 동안 심사한 30명의 손익을 DAY별, 고객 결과별로 모았습니다.'],
+  ['오답노트', TotalNotes, '3일 동안 잘못 판단한 고객과 그 이유입니다.'],
+  ...TABS.slice(1),
+];
+
 export function Report({ report, onNext }) {
+  return (
+    <Tabs tabs={TABS} report={report} title={`${report.nickname}님의 리포트`}
+      button={report.is_last_day ? '3일 전체 리포트 보기' : '매뉴얼에 추가하기'} onNext={onNext} />
+  );
+}
+
+export function TotalReport({ report, onNext }) {
+  return <Tabs tabs={TOTAL_TABS} report={report} title={`${report.nickname}님의 3일 종합 리포트`} button="심사 마감" onNext={onNext} />;
+}
+
+function Tabs({ tabs, report, title, button, onNext }) {
   const [tab, setTab] = useState(0);
-  const [, Body, guide] = TABS[tab];
+  const [, Body, guide] = tabs[tab];
   return (
     <div className="screen">
-      <Header day={report.day} title="리포트" />
+      <Header day={report.day} title={title} />
       <nav className="tabs">
-        {TABS.map(([name], i) => <button key={name} aria-pressed={i === tab} onClick={() => setTab(i)}>{name}</button>)}
+        {tabs.map(([name], i) => <button key={name} aria-pressed={i === tab} onClick={() => setTab(i)}>{name}</button>)}
       </nav>
       <div className="report"><p className="guide">{guide}</p><Body report={report} /></div>
-      <div className="foot"><button className="btn" onClick={onNext}>{report.is_last_day ? '3일 결과 보기' : '매뉴얼에 추가하기'}</button></div>
+      <div className="foot"><button className="btn" onClick={onNext}>{button}</button></div>
     </div>
   );
 }
@@ -63,26 +81,71 @@ function Results({ report }) {
   return (
     <div className="columns">
       <section className="wide">
-        <h2>오늘 결과: {count}건 심사</h2>
-        <table>
-          <thead><tr><th>고객 결과</th><th>건수</th><th>손익</th></tr></thead>
-          <tbody>{report.results.map((r) => (
-            <tr key={r.label}><th scope="row">{r.label}</th><td>{r.count}건</td><td className={profitClass(r.profit)}>{profitText(r.profit)}</td></tr>
-          ))}</tbody>
-          <tfoot><tr><th scope="row">오늘 손익</th><td>{count}건</td><td className={profitClass(report.total_profit)}>{profitText(report.total_profit)}</td></tr></tfoot>
-        </table>
+        <h2>{report.nickname}님의 결과: {count}건 심사</h2>
+        <ResultTable report={report} count={count} label="오늘 손익" />
         {report.day > 1 && <p className="sum">첫날부터 누적 손익 <b>{profitText(report.cumulative_profit)}</b></p>}
       </section>
       <section>
         <h2>오답노트 {report.wrong_notes.length}건</h2>
-        <div className="scroll list">
-          {report.wrong_notes.map((w) => (
-            <div key={w.name} className="card"><b>{w.name} 고객, {DECISION[w.decision]}했지만 {w.outcome}</b><br />{w.note}</div>
-          ))}
-          {!report.wrong_notes.length && <p className="card">틀린 고객이 없습니다.</p>}
-        </div>
+        <WrongNotes notes={report.wrong_notes} />
       </section>
     </div>
+  );
+}
+
+function ResultTable({ report, count, label }) {
+  return (
+    <table>
+      <thead><tr><th>고객 결과</th><th>건수</th><th>손익</th></tr></thead>
+      <tbody>{report.results.map((r) => (
+        <tr key={r.label}><th scope="row">{r.label}</th><td>{r.count}건</td><td className={profitClass(r.profit)}>{profitText(r.profit)}</td></tr>
+      ))}</tbody>
+      <tfoot><tr><th scope="row">{label}</th><td>{count}건</td><td className={profitClass(report.total_profit)}>{profitText(report.total_profit)}</td></tr></tfoot>
+    </table>
+  );
+}
+
+function WrongNotes({ notes, showDay }) {
+  return (
+    <div className="scroll list">
+      {notes.map((w) => (
+        <div key={w.name} className="card"><b>{showDay && `DAY ${w.day} · `}{w.name} 고객, {DECISION[w.decision]}했지만 {w.outcome}</b><br />{w.note}</div>
+      ))}
+      {!notes.length && <p className="card">틀린 고객이 없습니다.</p>}
+    </div>
+  );
+}
+
+function TotalResults({ report }) {
+  const { days } = report;
+  const sum = (key) => days.reduce((n, d) => n + d[key], 0);
+  return (
+    <div className="columns">
+      <section>
+        <h2>DAY별 결과</h2>
+        <table>
+          <thead><tr><th>날짜</th><th>맞힘</th><th>손익</th></tr></thead>
+          <tbody>{days.map((d) => (
+            <tr key={d.day}><th scope="row">DAY {d.day} · {d.event}</th><td>{d.correct}/{d.judged}건</td><td className={profitClass(d.profit)}>{profitText(d.profit)}</td></tr>
+          ))}</tbody>
+          <tfoot><tr><th scope="row">3일 손익</th><td>{sum('correct')}/{sum('judged')}건</td><td className={profitClass(report.total_profit)}>{profitText(report.total_profit)}</td></tr></tfoot>
+        </table>
+        <p className="small">맞힘은 정상 고객 승인과 부실 고객 거절입니다. 보류는 뺐습니다.</p>
+      </section>
+      <section>
+        <h2>고객 결과별 손익</h2>
+        <ResultTable report={report} count={report.results.reduce((n, r) => n + r.count, 0)} label="3일 손익" />
+      </section>
+    </div>
+  );
+}
+
+function TotalNotes({ report }) {
+  return (
+    <div className="columns"><section>
+      <h2>오답노트 {report.wrong_notes.length}건</h2>
+      <WrongNotes notes={report.wrong_notes} showDay />
+    </section></div>
   );
 }
 
@@ -105,7 +168,7 @@ function KeyItems({ report }) {
       <section>
         <h2>기본 체크리스트</h2>
         <div className="slots">{report.basic_checklist.map((b) => (
-          <p key={b.label} className="card">{b.label}: 오늘 {b.count}명, 그중 {b.approved}명 승인</p>
+          <p key={b.label} className="card">{b.label}: {report.days ? '3일 동안' : '오늘'} {b.count}명, 그중 {b.approved}명 승인</p>
         ))}</div>
       </section>
     </div>
