@@ -14,7 +14,7 @@ flowchart LR
 
 - **심사**: 고객 정보, 잔액 그래프, 거래내역을 보고 승인, 거절, 보류 중 하나로 도장을 찍습니다.
 - **채점**: 정상 고객을 승인하면 이자 수익, 부실 고객을 승인하면 큰 손실이 납니다. 대출 이자보다 미납금이 훨씬 크므로 네 경우(TP, TN, FP, FN)에 가중치를 다르게 줍니다.
-- **월말 리포트**: 플레이어의 선택으로 의사결정나무를 학습해 "지금 잔액이 80만 원을 넘으면 승인" 같은 규칙으로 보여 줍니다. 그 규칙을 심사하지 않은 실제 고객에게 적용해 예상 손익과 부실률, 규칙별 유효·무의미를 알려 줍니다. AI 판단과의 비교, 혼동 행렬, 고객 분포도는 아직 만들지 않았습니다.
+- **월말 리포트**: 플레이어의 선택으로 의사결정나무를 학습해 "지금 잔액이 80만 원을 넘으면 승인" 같은 규칙으로 보여 줍니다. 그 규칙을 심사하지 않은 실제 고객에게 적용해 예상 손익과 부실률, 규칙별 상태를 알려 줍니다. 핵심 항목은 놓치기 쉬운 복합 조건, 정상 고객을 거절해 생긴 기회비용, 판단 편향과 이벤트별 방어율이고, 오답노트에는 AI 위험도와 SHAP 상위 요인이 붙습니다. 혼동 행렬과 고객 분포도는 아직 만들지 않았습니다.
 - **경제 이벤트**: 금리 인상, 금리 인하, 전쟁, 호황, 코로나에 따라 손익과 상환 부담이 달라집니다. 뉴스, 고객 각자의 사연, 지점 목표 실적 압박으로 실제 심사역이 겪는 갈등을 줍니다.
 
 ### 정해진 규칙
@@ -36,8 +36,8 @@ flowchart LR
 
 | 구분 | 내용 |
 | ---- | ---- |
-| 완료 | Berka 정리, 위험 신호 계산, 고객 30명 뽑기, 경제 이벤트, 채점, 규칙 찾기, SQLite 표와 고객 682명 넣기, 게임 저장 함수, 터미널 시연, 화면 예시 |
-| 예정 | FastAPI, React 화면, AI 학습과 SHAP, 가상 고객 |
+| 완료 | Berka 정리, 위험 신호 계산, 고객 30명 뽑기, 경제 이벤트, 채점, 규칙 찾기, SQLite 표와 고객 682명 넣기, 게임 저장 함수, AI 학습과 SHAP, 리포트 핵심 항목과 오답노트, 터미널 시연, 화면 예시 |
+| 예정 | FastAPI, React 화면, 가상 고객 |
 
 아직 서버가 없어서 한 게임은 터미널이나 화면 예시로 해 볼 수 있습니다.
 
@@ -47,11 +47,12 @@ flowchart LR
 
 ```bash
 # 1. 필요한 패키지
-pip install pandas numpy scipy scikit-learn
+pip install pandas numpy scipy scikit-learn xgboost shap
 
 # 2. 데이터 만들기 (Berka 원본 CSV를 data/raw/에 넣은 뒤 한 번만)
 python notebooks/01.preprocess.py
 python notebooks/02.features.py
+python notebooks/03.train.py               # AI 위험도와 SHAP (건너뛰면 리포트에서 AI 부분만 빠짐)
 python -m backend.db.setup_db             # data/processed/game.db 만들기
 
 # 3. 터미널에서 게임하기
@@ -59,12 +60,12 @@ python -m backend.demo                     # 한 판, 10명
 python -m backend.demo --days 3 --seed 7   # 세 판 30명, 다른 고객과 이벤트
 
 # 4. 테스트
-python -m unittest backend.core.test_events backend.core.test_game backend.core.test_rules backend.db.test_db backend.db.test_game_store
+python -m unittest backend.core.test_events backend.core.test_game backend.core.test_rules backend.core.test_report backend.db.test_db backend.db.test_game_store
 ```
 
 `python backend/demo.py`로 실행하면 `backend`를 찾지 못해 오류가 납니다. `-m backend.demo`로 실행하세요.
 
-**화면 예시**는 설치 없이 [HTML 파일](<docs/대출%20심사%20게임%20화면%20예시.html>)을 내려받아 브라우저로 열면 됩니다. 세 판 30명을 끝까지 심사할 수 있고, 계산 규칙은 `backend/core`와 같습니다. 서버 없이 돌아가도록 정답까지 파일에 들어 있으므로, 실제 서비스에서는 정답을 서버에만 둡니다.
+**화면 예시**는 설치 없이 [HTML 파일](<docs/대출%20심사%20게임%20화면%20예시.html>)을 내려받아 브라우저로 열면 됩니다. 세 판 30명을 끝까지 심사할 수 있고, 손익과 규칙 찾기는 `backend/core`와 같습니다. AI 위험도와 새 리포트 항목은 아직 들어 있지 않고, 터미널 시연도 마찬가지입니다. 서버 없이 돌아가도록 정답까지 파일에 들어 있으므로, 실제 서비스에서는 정답을 서버에만 둡니다.
 
 ## 데이터
 
@@ -79,6 +80,31 @@ python -m unittest backend.core.test_events backend.core.test_game backend.core.
 
 - status C와 D는 아직 상환 중인 대출이라서, 결과는 "갚았다"가 아니라 "정상 상환 중", "연체 중"으로 표시합니다.
 - 이름, 직업, 대출 사연은 Berka에 없으므로 지어낸 값을 붙이고, 게임 안내에 그 사실을 밝힙니다.
+
+## AI 성능
+
+실제 고객 682건으로 5-fold 교차검증을 5번 반복한 평균입니다. 고객별 위험도와 SHAP은 그 고객을 빼고 학습한 모델에서 얻습니다.
+
+| 모델 | PR-AUC | ROC-AUC | Recall | F1 |
+| --- | --- | --- | --- | --- |
+| 로지스틱 회귀 | 0.627 | 0.846 | 0.564 | 0.544 |
+| XGBoost (게임에 사용) | 0.632 | 0.854 | 0.584 | 0.561 |
+
+두 모델의 차이는 fold별 편차보다 작아서 성능은 비슷합니다. 무작위로 고르면 PR-AUC는 약 0.111입니다. Recall과 F1은 승인과 거절의 기대 손익이 같아지는 위험도 0.206을 기준으로 계산했습니다.
+
+## 리포트 문구
+
+규칙과 핵심 항목은 모두 같은 다섯 칸으로 나옵니다 (`backend/core/report.py`).
+
+| 칸 | 내용 |
+| --- | --- |
+| `status` | `valid`(검증됨), `insignificant`(우연과 구분 안 됨), `insufficient_sample`(10건 미만) |
+| `rule_text` | 규칙이나 조건 |
+| `stat_line` | 근거 수치 |
+| `cost_or_action` | 손익 (만 원) |
+| `next_check` | 다음에 비교할 수치 |
+
+연체 이자와 마이너스 잔액처럼 눈으로 바로 보이는 신호는 핵심 항목에서 빼고 `basic_checklist`로 따로 줍니다. 복합 조건은 AI가 학습한 것과 같은 682명으로 확인하므로, 처음 보는 고객에게서는 효과가 더 작을 수 있습니다.
 
 ## 시스템 구조
 
@@ -104,7 +130,8 @@ Berka-loan-default/
 │   └── processed/            # 정리된 데이터 (git 제외)
 ├── notebooks/
 │   ├── 01.preprocess.py      # 대출 682건 정리, 대출 전 거래만 남기기
-│   └── 02.features.py        # 위험 신호 계산, 시연용 고객 30명 뽑기
+│   ├── 02.features.py        # 위험 신호 계산, 시연용 고객 30명 뽑기
+│   └── 03.train.py           # AI 교차검증, 고객별 위험도와 SHAP
 ├── backend/
 │   ├── demo.py               # 터미널 시연
 │   ├── core/
@@ -113,10 +140,11 @@ Berka-loan-default/
 │   │   ├── events.py         #   이벤트를 고객에게 반영
 │   │   ├── scoring.py        #   손익 계산, 누를 수 있는 도장
 │   │   ├── rules.py          #   판단 규칙 찾기와 평가
+│   │   ├── report.py         #   리포트 핵심 항목, 오답노트, 기본 체크리스트 문구
 │   │   └── test_*.py         #   테스트
 │   ├── db/
 │   │   ├── schema.sql        #   표 6개
-│   │   ├── setup_db.py       #   표 만들기, 고객 682명 넣기, DB 연결
+│   │   ├── setup_db.py       #   표 만들기, 고객 682명과 AI 결과 넣기, DB 연결
 │   │   ├── game_store.py     #   게임 시작, 고객 조회, 도장 저장, 리포트 (API가 부르는 함수)
 │   │   └── test_*.py         #   테스트
 │   └── app/                  # (예정) FastAPI 라우트
