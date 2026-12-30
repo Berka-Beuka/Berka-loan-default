@@ -1,7 +1,7 @@
 """플레이어의 도장 기록에서 판단 규칙을 추정하고, 그 규칙이 쓸 만한지 실제 고객으로 확인한다.
 
 find_rules      승인·거절 기록 → 깊이 3 이하 의사결정나무 → 문장 (실제 부실 여부는 쓰지 않음)
-evaluate_rules  찾은 규칙을 플레이하지 않은 실제 고객에게 적용 → 손익, 부실률, 유효/무의미
+evaluate_rules  찾은 규칙을 플레이하지 않은 실제 고객에게 적용 → 손익, 부실률, 유효/유효하지 않음
 """
 import math
 from functools import lru_cache
@@ -76,7 +76,7 @@ def evaluate_rules(rules: dict, played_ids=(), pool: pd.DataFrame | None = None)
           default_rate  승인한 고객의 부실률 (승인이 없으면 None)
           base_rate     전체 부실률. default_rate가 이보다 낮아야 잘 고른 것
           approved, customers  승인 수 / 적용한 고객 수
-          verdicts      규칙별 "유효" / "무의미". rules와 순서가 같다
+          verdicts      규칙별 "유효" / "유효하지 않음". rules와 순서가 같다
           matched       규칙별 {"customers": 해당 고객 수, "defaults": 그중 부실 수}. rules와 순서가 같다
     """
     if not rules["paths"]:
@@ -181,7 +181,7 @@ def _tendency(X: pd.DataFrame, y: pd.Series) -> str:
 
 
 def _verdict(bad: pd.Series, mask: pd.Series, decision: str) -> str:
-    """승인 규칙은 나머지보다 부실이 적어야, 거절 규칙은 많아야 유효 (우연이면 무의미)."""
+    """승인 규칙은 나머지보다 부실이 적어야, 거절 규칙은 많아야 유효 (우연이면 유효하지 않음)."""
     table = [[(bad & mask).sum(), (~bad & mask).sum()], [(bad & ~mask).sum(), (~bad & ~mask).sum()]]
     side = "less" if decision == "approve" else "greater"
-    return "유효" if fisher_exact(table, alternative=side)[1] < P_VALUE else "무의미"
+    return "유효" if fisher_exact(table, alternative=side)[1] < P_VALUE else "유효하지 않음"
