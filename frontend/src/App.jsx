@@ -55,12 +55,13 @@ export default function App() {
     return () => { ignore = true; };
   }, [game, day, screen, tries]);
 
-  const start = async () => {
+  const start = async (nickname) => {
     if (starting.current) return;
     starting.current = true;
     setError(null);
     try {
-      go({ game: (await api.startGame()).game_id, day: 1, screen: 'boss' });
+      const started = await api.startGame(nickname); // 비우면 서버가 사용자1, 사용자2를 붙인다
+      go({ game: started.game_id, nickname: started.nickname, day: 1, screen: 'boss' });
     } catch (e) {
       setError(e);
     }
@@ -74,7 +75,7 @@ export default function App() {
   let view;
   if (screen === 'main') {
     const save = loadSave();
-    view = <Main onStart={start} onResume={save && save.screen !== 'end' ? () => go(save) : null} />;
+    view = <Main onStart={start} onResume={save && save.screen !== 'end' ? () => go(save) : null} lastPlayer={save?.nickname} />;
   } else if (screen === 'review') {
     view = <Review key={`${game}-${day}`} game={game} day={day} onDone={to('analysis')} onError={setError} />;
   } else if (!data) {

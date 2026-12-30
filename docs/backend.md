@@ -55,7 +55,7 @@ status C와 D는 아직 상환 중인 대출입니다. 결과 문구는 '갚았�
 | --- | --- | --- |
 | customers | 화면에 보일 고객 | id, 가상 여부, 이름, 직업, 대출 금액, 기간, 월 상환액, 잔액 요약, 잔액 그래프, 거래내역 |
 | customer\_answers | 숨길 정답 | customer\_id, 부실 여부, AI 위험도, SHAP 값, 추첨 번호 |
-| games | 게임 한 판 | id, 현재 날짜, 총손익, 난수 시드 |
+| games | 게임 한 판 | id, 닉네임, 현재 날짜, 총손익, 난수 시드 |
 | game\_days | 날짜별 상황 | game\_id, 날짜, 이벤트, 출제 고객 목록, 찾은 규칙 |
 | decisions | 플레이어의 선택 | game\_id, 날짜, customer\_id, 판단, 걸린 시간, 본 자료, 손익 |
 | manual\_items | 추가한 매뉴얼 | game\_id, 날짜, 문구 |

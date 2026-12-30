@@ -48,7 +48,7 @@ export function Report({ report, onNext }) {
   const [, Body, guide] = TABS[tab];
   return (
     <div className="screen">
-      <Header day={report.day} title="리포트" />
+      <Header day={report.day} title={`${report.nickname}님의 리포트`} />
       <nav className="tabs">
         {TABS.map(([name], i) => <button key={name} aria-pressed={i === tab} onClick={() => setTab(i)}>{name}</button>)}
       </nav>
@@ -63,7 +63,7 @@ function Results({ report }) {
   return (
     <div className="columns">
       <section className="wide">
-        <h2>오늘 결과: {count}건 심사</h2>
+        <h2>{report.nickname}님의 결과: {count}건 심사</h2>
         <table>
           <thead><tr><th>고객 결과</th><th>건수</th><th>손익</th></tr></thead>
           <tbody>{report.results.map((r) => (

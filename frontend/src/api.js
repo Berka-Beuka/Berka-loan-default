@@ -16,7 +16,7 @@ async function request(path, body) {
   return data;
 }
 
-export const startGame = () => request('/games', {});
+export const startGame = (nickname) => request('/games', { nickname });
 export const getDay = (game, day) => request(`/games/${game}/days/${day}`);
 export const getCustomers = (game, day) => request(`/games/${game}/days/${day}/customers`);
 export const saveDecision = (game, body) => request(`/games/${game}/decisions`, body);

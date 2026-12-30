@@ -21,6 +21,10 @@ DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 app = FastAPI(title="대출 심사 게임")
 
 
+class NewGame(BaseModel):
+    nickname: str = ""  # 10자까지. 비우면 사용자1, 사용자2, ...
+
+
 class Decision(BaseModel):
     customer_id: str
     decision: str  # approve | hold | reject | fraud
@@ -56,8 +60,8 @@ def no_database(request: Request, error: FileNotFoundError):
 
 
 @app.post("/games", status_code=201)
-def start_game(conn: Conn):
-    return game_store.start_game(conn)
+def start_game(conn: Conn, body: NewGame = NewGame()):
+    return game_store.start_game(conn, nickname=body.nickname)
 
 
 @app.get("/games/{game_id}/days/{day}")

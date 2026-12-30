@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS games (
     seed         INTEGER NOT NULL,      -- 같은 seed면 같은 고객과 이벤트
     current_day  INTEGER NOT NULL DEFAULT 1,
     total_profit INTEGER NOT NULL DEFAULT 0,
-    created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    nickname     TEXT NOT NULL DEFAULT ''   -- 첫 화면에서 적은 이름. 비우면 시작한 순서대로 사용자1, 사용자2, ...
 );
 
 CREATE TABLE IF NOT EXISTS game_days (

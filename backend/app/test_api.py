@@ -41,7 +41,7 @@ class ApiTest(unittest.TestCase):
         app.dependency_overrides[get_conn] = test_conn
         self.addCleanup(app.dependency_overrides.clear)
         self.client = TestClient(app)
-        self.game = f"/games/{self.client.post('/games').json()['game_id']}"
+        self.game = f"/games/{self.client.post('/games', json={'nickname': ' 세영 '}).json()['game_id']}"
 
     def stamp(self, customer_id, decision="approve", seconds=3, viewed=()):
         return self.client.post(f"{self.game}/decisions", json={
@@ -52,6 +52,8 @@ class ApiTest(unittest.TestCase):
             info = self.client.get(f"{self.game}/days/{day}")
             customers = self.client.get(f"{self.game}/days/{day}/customers")
             self.assertEqual(self.client.get(f"{self.game}/days/{day}/report").status_code, 409)
+            self.assertEqual(info.json()["nickname"], "세영")
+            self.assertTrue(info.json()["boss_line"].startswith("세영"))
             self.assertEqual(len(customers.json()), 10)
             for response in (info, customers):
                 self.assertEqual(response.status_code, 200)
@@ -61,6 +63,7 @@ class ApiTest(unittest.TestCase):
                 self.assertEqual((saved.status_code, saved.json()["remaining"]), (201, 9 - i))
                 self.assertFalse(ANSWER_KEYS & all_keys(saved.json()))
             report = self.client.get(f"{self.game}/days/{day}/report").json()
+            self.assertEqual(report["nickname"], "세영")
             # 가짜 고객은 잔액으로도 위험도로도 다 맞으므로 나와 AI의 성적이 같다
             ai = report["ai_comparison"]
             self.assertEqual((ai["my_profit"], ai["agreed"]), (ai["ai_profit"], ai["judged"]))
@@ -72,6 +75,15 @@ class ApiTest(unittest.TestCase):
             added = self.client.post(f"{self.game}/manual-items", json={"day": day, "text": f"{day}일차 문구"})
             self.assertEqual(added.status_code, 201)
         self.assertTrue(report["is_last_day"])
+
+    def test_nickname(self):
+        self.assertEqual(self.client.post("/games", json={"nickname": "가" * 11}).status_code, 400)
+        # 비우면 시작한 순서대로 번호가 붙는다
+        started = [self.client.post("/games", json=body).json() for body in ({"nickname": "  "}, {"nickname": "민수"}, {})]
+        self.assertEqual([g["nickname"] for g in started], ["사용자1", "민수", "사용자2"])
+        info = self.client.get(f"/games/{started[0]['game_id']}/days/1").json()
+        self.assertEqual(info["nickname"], "사용자1")
+        self.assertTrue(info["boss_line"].startswith("사용자1 신입, "))
 
     def test_errors(self):
         self.assertEqual(self.client.get("/games/none/days/1").status_code, 404)

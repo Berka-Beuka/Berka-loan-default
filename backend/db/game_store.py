@@ -1,6 +1,6 @@
 """게임 진행을 DB에 저장하고 읽는 함수. API 하나가 함수 하나를 부른다.
 
-    POST /games                           start_game(conn)
+    POST /games                           start_game(conn, nickname=nickname)
     GET  /games/{id}/days/{day}           get_day(conn, game_id, day)
     GET  /games/{id}/days/{day}/customers get_customers(conn, game_id, day)
     POST /games/{id}/decisions            save_decision(conn, game_id, customer_id, decision, seconds, viewed)
@@ -13,6 +13,7 @@ conn은 setup_db.connect()로 요청마다 새로 만들고, 끝나면 닫는다
 """
 import json
 import math
+import re
 import secrets
 from contextlib import contextmanager
 
@@ -29,6 +30,7 @@ from backend.core.scoring import CONFIG, allowed_decisions, score
 KOREAN = {"approve": "승인", "hold": "보류", "reject": "거절", "fraud": "사기"}
 VIEWS = {"balance_chart", "transactions"}
 MAX_MANUAL_LENGTH = 200
+MAX_NICKNAME_LENGTH = 10
 # C, D는 아직 상환 중인 대출이라 "갚았다"고 쓰지 않는다
 OUTCOME = {"A": "상환 완료", "B": "만기가 지나도 못 갚음", "C": "정상 상환 중", "D": "연체 중"}
 # 리포트 결과표의 줄: (이름, 도장, status)
@@ -55,8 +57,14 @@ def _writing(conn):
         yield
 
 
-def start_game(conn, seed: int | None = None) -> dict:
-    """새 게임. 3일치 고객 30명과 이벤트를 미리 정해 저장한다. seed를 안 넣으면 매번 다른 게임."""
+def start_game(conn, seed: int | None = None, nickname: str = "") -> dict:
+    """새 게임. 3일치 고객 30명과 이벤트를 미리 정해 저장한다. seed를 안 넣으면 매번 다른 게임.
+
+    닉네임을 비우면 시작한 순서대로 사용자1, 사용자2, ...를 붙인다.
+    """
+    nickname = " ".join(nickname.split())
+    if len(nickname) > MAX_NICKNAME_LENGTH:
+        raise GameError(400, f"닉네임은 {MAX_NICKNAME_LENGTH}자까지 쓸 수 있습니다")
     seed = secrets.randbelow(2**31) if seed is None else seed
     game_id = f"g_{secrets.token_hex(8)}"
     pool = pd.read_sql_query(
@@ -64,12 +72,13 @@ def start_game(conn, seed: int | None = None) -> dict:
         "JOIN customers ON id = customer_id WHERE is_virtual = 0", conn)
     picked = sample_customers(pool, seed)
     with _writing(conn):
-        conn.execute("INSERT INTO games (id, seed) VALUES (?, ?)", (game_id, seed))
+        nickname = nickname or _guest_name(conn)
+        conn.execute("INSERT INTO games (id, seed, nickname) VALUES (?, ?, ?)", (game_id, seed, nickname))
         for day, event in enumerate(pick_events(seed), 1):
             ids = picked.loc[picked["round"] == day, "customer_id"].tolist()
             conn.execute("INSERT INTO game_days (game_id, day, event, customer_ids) VALUES (?, ?, ?, ?)",
                          (game_id, day, event, json.dumps(ids)))
-    return {"game_id": game_id}
+    return {"game_id": game_id, "nickname": nickname}
 
 
 def get_day(conn, game_id: str, day: int) -> dict:
@@ -78,6 +87,7 @@ def get_day(conn, game_id: str, day: int) -> dict:
     added = conn.execute("SELECT text FROM manual_items WHERE game_id = ? AND day < ? ORDER BY id", (game_id, day))
     return {
         "day": day,
+        "nickname": _game(conn, game_id)["nickname"],
         "boss_line": _boss_line(conn, game_id, day),
         "event": get_news(row["event"]),
         "manual": MANUAL,  # 기본 매뉴얼 (config/manual.json)
@@ -159,6 +169,7 @@ def get_report(conn, game_id: str, day: int) -> dict:
     wrong = [h for h in today if h["decision"] == ("approve" if h["is_default"] else "reject")]
     return {
         "day": day,
+        "nickname": _game(conn, game_id)["nickname"],
         "rules": {"kind": rules["kind"], "estimated": rules["estimated"], "n_used": rules["n_used"],
                   "match_rate": rules["match_rate"], "items": rules["rules"]},
         # 규칙마다 status, rule_text, stat_line, cost_or_action, next_check (backend/core/report.py)
@@ -210,6 +221,12 @@ def _game(conn, game_id):
     if game is None:
         raise GameError(404, "없는 게임입니다")
     return game
+
+
+def _guest_name(conn) -> str:
+    """지금까지 쓴 가장 큰 번호 다음의 사용자N."""
+    names = [re.fullmatch(r"사용자(\d+)", r["nickname"]) for r in conn.execute("SELECT nickname FROM games")]
+    return f"사용자{max((int(m[1]) for m in names if m), default=0) + 1}"
 
 
 def _open_day(conn, game_id, day):
@@ -273,14 +290,15 @@ def _rule_pool(conn) -> pd.DataFrame:
 
 
 def _boss_line(conn, game_id, day) -> str:
-    """지점장 대사 (화면 예시와 같은 문구)."""
+    """지점장 대사. 닉네임을 불러 준다."""
+    name = _game(conn, game_id)["nickname"]
     if day == 1:
-        return "신입, 첫날부터 부실 내면 곤란해. 오늘 창구는 네가 책임지고 봐."
+        return f"{name} 신입, 첫날부터 부실 내면 곤란해. 오늘 창구는 네가 책임지고 봐."
     profit = conn.execute("SELECT SUM(profit) FROM decisions WHERE game_id = ? AND day = ?",
                           (game_id, day - 1)).fetchone()[0]
     if profit < 0:
-        return f"어제 하루에 {-profit:,}만 원을 날렸어. 오늘은 매뉴얼부터 다시 읽고 시작해."
-    return f"어제는 {profit:,}만 원 벌었더군. 방심하지 말고 오늘도 꼼꼼히 봐."
+        return f"{name}, 어제 하루에 {-profit:,}만 원을 날렸어. 오늘은 매뉴얼부터 다시 읽고 시작해."
+    return f"{name}, 어제는 {profit:,}만 원 벌었더군. 방심하지 말고 오늘도 꼼꼼히 봐."
 
 
 def _manual_texts(conn, game_id) -> list[str]:

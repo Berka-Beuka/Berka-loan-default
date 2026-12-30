@@ -171,6 +171,15 @@ class GameStoreTest(unittest.TestCase):
         self.assertFails(409, add_manual_item, self.game, 1, text)
         self.assertFails(400, add_manual_item, self.game, 1, "  ")
 
+    def test_old_database_gets_nickname(self):
+        """닉네임 칸이 없던 DB에 칸을 더해도 플레이 기록이 남는다."""
+        self.play_day(1)
+        self.conn.execute("ALTER TABLE games DROP COLUMN nickname")
+        create_tables(self.conn)
+        create_tables(self.conn)  # 두 번 실행해도 괜찮다
+        self.assertEqual(get_report(self.conn, self.game, 1)["nickname"], "사용자1")
+        self.assertEqual(start_game(self.conn)["nickname"], "사용자2")
+
     def test_same_seed_same_customers(self):
         other = start_game(self.conn, seed=7)["game_id"]
         self.assertNotEqual(other, self.game)
