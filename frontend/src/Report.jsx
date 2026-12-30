@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getReportText } from './api.js';
 import { DECISION, money, percent, profitClass, profitText } from './format.js';
+import { BlindSpots, Facts, MyRules, Prose, RuleTree, Versus, WrongAnalysis } from './Insight.jsx';
 import { Header, Row, Status } from './ui.jsx';
 
 export function Analysis({ report, onNext }) {
@@ -8,75 +10,90 @@ export function Analysis({ report, onNext }) {
     <div className="screen">
       <Header day={report.day} title="AI 분석" />
       <div className="analysis">
-        <div>
-          <h1>AI가 찾은 내 판단 규칙 (추정)</h1>
-          <p>보류를 뺀 도장 {rules.n_used}건으로 추정했습니다. {rules.kind === 'rules' && `내 선택과 ${Math.round(rules.match_rate * 100)}% 일치합니다.`}</p>
-          <ul className="scroll">{rules.items.map((t) => <li key={t} className="card">{t}</li>)}</ul>
-        </div>
-        <div>
-          <h1>같은 규칙을 새 고객에게 쓰면</h1>
-          {r ? (
-            <>
-              <p>심사하지 않은 실제 고객 {r.customers}명을 내 규칙대로 심사했습니다.</p>
-              <div className="split"><div className="green">승인 {r.approved}명</div><div className="red">거절 {r.rejected}명</div></div>
-              <div className="card big-rows">
-                <Row label="승인한 고객의 부실률">{r.default_rate === null ? '승인 없음' : percent(r.default_rate)}</Row>
-                <Row label="전체 고객의 부실률">{percent(r.base_rate)}</Row>
-                <Row label="하루 10명 심사 예상 손익"><span className={profitClass(r.profit)}>{profitText(r.profit)}</span></Row>
-              </div>
-              <p className="small">승인한 고객의 부실률이 전체보다 낮아야 잘 고른 규칙입니다.</p>
-            </>
-          ) : <p className="card">아직 새 고객에게 쓸 규칙이 없습니다. 보류를 뺀 도장이 10건 이상 모이고, 고르는 기준이 뚜렷해야 규칙을 찾을 수 있습니다.</p>}
-        </div>
+        <h1>도장 {rules.n_used}건에서 AI가 추정한 내 판단 규칙 <span className="model">의사결정나무</span></h1>
+        <RuleTree tree={rules.tree} />
+        {!rules.tree && <p className="card">{rules.items[0]}</p>}
+        {r && (
+          <div className="card strip">
+            <h2>심사하지 않은 실제 고객 {r.customers}명에게 쓰면</h2>
+            <Facts facts={[
+              { label: '승인', value: `${r.approved}명` }, { label: '거절', value: `${r.rejected}명` },
+              { label: '승인한 고객의 부실률', value: r.default_rate === null ? '승인 없음' : percent(r.default_rate) },
+              { label: '전체 고객의 부실률', value: percent(r.base_rate) },
+              { label: '하루 10명 예상 손익', value: profitText(r.profit) }]} />
+          </div>
+        )}
       </div>
       <div className="foot"><button className="btn" onClick={onNext}>리포트 보기</button></div>
     </div>
   );
 }
 
-// 탭 이름, 내용, 한 줄 안내
+// 탭 이름, 내용, 쓰인 모델
 const TABS = [
-  ['결과와 오답노트', Results, '오늘 심사한 10명의 손익과, 잘못 판단한 고객의 이유입니다.'],
-  ['핵심 항목', KeyItems, '내 규칙이 다른 고객에게도 통하는지, 어떤 판단에서 돈을 잃었는지 보여 줍니다.'],
-  ['AI와 비교', Compare, '첫날부터 심사한 고객을 AI도 똑같이 심사했다면 어땠을지 비교합니다.'],
-  ['고객 분포도', CustomerMap, '첫날부터 심사한 고객입니다. 점 하나가 한 명이고, 왼쪽 위일수록 잔액이 적고 갚을 돈이 벅찹니다.'],
-  ['내 심사 습관', Behavior, '첫날부터 자료를 열어 봤을 때와 오래 고민했을 때 정답률이 달랐는지 비교합니다.'],
+  ['결과와 총평', Results, 'LLM'],
+  ['숨은 신호', BlindSpots, '의사결정나무 + 조건 탐색 + Fisher 검정'],
+  ['오답 분석', WrongAnalysis, 'XGBoost + SHAP'],
+  ['나 vs AI', CompareTab, 'XGBoost'],
+  ['내 규칙', MyRules, '의사결정나무 + Fisher 검정'],
+  ['판단 편향', Bias, 'Fisher 검정'],
+  ['고객 분포도', CustomerMap, null],
+  ['심사 습관', Behavior, 'Fisher 검정'],
 ];
 
-// 3일 종합 리포트의 탭. 앞의 두 개만 다르고 나머지는 하루 리포트와 같다
-const TOTAL_TABS = [
-  ['3일 결과', TotalResults, '3일 동안 심사한 30명의 손익을 DAY별, 고객 결과별로 모았습니다.'],
-  ['오답노트', TotalNotes, '3일 동안 잘못 판단한 고객과 그 이유입니다.'],
-  ...TABS.slice(1),
-];
+// 3일 종합 리포트의 탭. 첫 탭만 다르고 나머지는 하루 리포트와 같다
+const TOTAL_TABS = [['3일 결과', TotalResults, null], ['AI 총평', Summary, 'LLM'], ...TABS.slice(1)];
 
-export function Report({ report, onNext }) {
+export function Report({ game, report, onNext }) {
   return (
-    <Tabs tabs={TABS} report={report} title={`${report.nickname}님의 리포트`}
+    <Tabs game={game} tabs={TABS} report={report} title={`${report.nickname}님의 리포트`}
       button={report.is_last_day ? '3일 전체 리포트 보기' : '매뉴얼에 추가하기'} onNext={onNext} />
   );
 }
 
-export function TotalReport({ report, onNext }) {
-  return <Tabs tabs={TOTAL_TABS} report={report} title={`${report.nickname}님의 3일 종합 리포트`} button="심사 마감" onNext={onNext} />;
+export function TotalReport({ game, report, onNext }) {
+  return <Tabs game={game} tabs={TOTAL_TABS} report={report} title={`${report.nickname}님의 3일 종합 리포트`} button="심사 마감" onNext={onNext} />;
 }
 
-function Tabs({ tabs, report, title, button, onNext }) {
+const WRITING = { status: 'writing', summary: '', items: {} };
+const TEXT_STATUS = { writing: 'AI가 글을 쓰는 중…', ready: '해설: AI(LLM)가 이 분석을 읽고 씀', failed: 'AI가 해설을 쓰지 못했습니다', off: 'AI 해설이 꺼져 있습니다 (API 키 없음)' };
+
+function Tabs({ game, tabs, report, title, button, onNext }) {
   const [tab, setTab] = useState(0);
-  const [, Body, guide] = tabs[tab];
+  const [text, setText] = useState(WRITING); // LLM이 쓴 글. 없으면 수치와 그림만 보여 준다
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    let ignore = false;
+    setText(WRITING);
+    getReportText(game, report.day).then((t) => !ignore && setText(t), () => !ignore && setText({ ...WRITING, status: 'failed' }));
+    return () => { ignore = true; };
+  }, [game, report.day, tries]);
+  const [, Body, model] = tabs[tab];
   return (
     <div className="screen">
       <Header day={report.day} title={title} />
       <nav className="tabs">
         {tabs.map(([name], i) => <button key={name} aria-pressed={i === tab} onClick={() => setTab(i)}>{name}</button>)}
       </nav>
-      <div className="report"><p className="guide">{guide}</p><Body report={report} /></div>
+      <div className="report">
+        <div className="guide">
+          {model && <span className="model">{model}</span>}
+          {Body !== CustomerMap && Body !== TotalResults && <span className="writer" role="status">{TEXT_STATUS[text.status]}</span>}
+          {text.status === 'failed' && <button className="toggle" onClick={() => setTries(tries + 1)}>다시 쓰기</button>}
+        </div>
+        <Body report={report} text={text} />
+      </div>
       <div className="foot"><button className="btn" onClick={onNext}>{button}</button></div>
     </div>
   );
 }
 
-function Results({ report }) {
+function Summary({ text }) {
+  const empty = { writing: 'AI가 분석 결과를 읽고 총평을 쓰고 있습니다. 다른 탭을 먼저 보셔도 됩니다.', off: 'AI 총평을 켜려면 서버의 .env에 OPENAI_API_KEY가 필요합니다.' };
+  return <p className={`card summary scroll ${text.summary ? '' : 'waiting'}`}>{text.summary || empty[text.status] || '이번에는 AI 총평을 받지 못했습니다.'}</p>;
+}
+
+function Results({ report, text }) {
   const count = report.results.reduce((n, r) => n + r.count, 0);
   return (
     <div className="columns">
@@ -86,8 +103,8 @@ function Results({ report }) {
         {report.day > 1 && <p className="sum">첫날부터 누적 손익 <b>{profitText(report.cumulative_profit)}</b></p>}
       </section>
       <section>
-        <h2>오답노트 {report.wrong_notes.length}건</h2>
-        <WrongNotes notes={report.wrong_notes} />
+        <h2>AI 코치 총평</h2>
+        <Summary text={text} />
       </section>
     </div>
   );
@@ -102,17 +119,6 @@ function ResultTable({ report, count, label }) {
       ))}</tbody>
       <tfoot><tr><th scope="row">{label}</th><td>{count}건</td><td className={profitClass(report.total_profit)}>{profitText(report.total_profit)}</td></tr></tfoot>
     </table>
-  );
-}
-
-function WrongNotes({ notes, showDay }) {
-  return (
-    <div className="scroll list">
-      {notes.map((w) => (
-        <div key={w.name} className="card"><b>{showDay && `DAY ${w.day} · `}{w.name} 고객, {DECISION[w.decision]}했지만 {w.outcome}</b><br />{w.note}</div>
-      ))}
-      {!notes.length && <p className="card">틀린 고객이 없습니다.</p>}
-    </div>
   );
 }
 
@@ -140,39 +146,22 @@ function TotalResults({ report }) {
   );
 }
 
-function TotalNotes({ report }) {
+function Bias({ report, text }) {
+  const { opportunity_cost: cost, judgment_shift: shift } = report.key_items;
+  const items = [...shift.map((s, i) => [`judgment_shift.${i}`, s]), ...cost.map((s, i) => [`opportunity_cost.${i}`, s])];
   return (
-    <div className="columns"><section>
-      <h2>오답노트 {report.wrong_notes.length}건</h2>
-      <WrongNotes notes={report.wrong_notes} showDay />
-    </section></div>
+    <div className="scroll slots">{items.map(([id, s]) => (
+      <article key={id} className="card">
+        <div className="slot-head"><Status value={s.status} /><b>{s.rule_text}</b></div>
+        <Prose text={text} id={id} />
+        <Facts facts={s.facts} />
+      </article>
+    ))}</div>
   );
 }
 
-function KeyItems({ report }) {
-  const { hidden_combos: combos, opportunity_cost: cost, judgment_shift: shift } = report.key_items;
-  const groups = [['내 규칙', report.rule_feedback], ['놓치기 쉬운 복합 조건', combos], ['기회비용', cost], ['판단 편향과 이벤트 방어', shift]];
-  return (
-    <div className="scroll key-items">
-      {groups.map(([title, items]) => items.length > 0 && (
-        <section key={title}>
-          <h2>{title}</h2>
-          <div className="slots">{items.map((s) => (
-            <article key={s.rule_text} className="card">
-              <div className="slot-head"><Status value={s.status} /><b>{s.rule_text}</b></div>
-              <p>{s.stat_line}</p><p>{s.cost_or_action}</p><p className="next">다음에 볼 것: {s.next_check}</p>
-            </article>
-          ))}</div>
-        </section>
-      ))}
-      <section>
-        <h2>기본 체크리스트</h2>
-        <div className="slots">{report.basic_checklist.map((b) => (
-          <p key={b.label} className="card">{b.label}: {report.days ? '3일 동안' : '오늘'} {b.count}명, 그중 {b.approved}명 승인</p>
-        ))}</div>
-      </section>
-    </div>
-  );
+function CompareTab({ report, text }) {
+  return <Versus report={report} text={text}><Compare report={report} /></Versus>;
 }
 
 function Compare({ report }) {
@@ -185,8 +174,7 @@ function Compare({ report }) {
           : <p className="card">AI 학습 결과가 없어 비교할 수 없습니다. (notebooks/03.train.py)</p>}
       </div>
       {ai && (
-        <p>보류를 뺀 도장 {ai.judged}건 중 <b>{ai.agreed}건</b>이 AI와 같았습니다.
-          AI는 그 고객을 빼고 학습한 모델로 위험도를 구하고, 거절이 이득인 기준을 넘으면 거절합니다.</p>
+        <p className="small">보류를 뺀 도장 {ai.judged}건 중 AI와 같은 판단 <b>{ai.agreed}건</b>. AI는 그 고객을 빼고 학습한 모델로 판단합니다.</p>
       )}
     </div>
   );
@@ -290,11 +278,12 @@ function CustomerMap({ report }) {
   );
 }
 
-function Behavior({ report }) {
+function Behavior({ report, text }) {
   const { items, judged, median_seconds: seconds } = report.behavior;
   return (
     <div className="behavior">
-      <p>보류를 뺀 도장 {judged}건을 셌습니다. 고민한 시간의 중앙값은 <b>{seconds}초</b>입니다.</p>
+      <Facts facts={[{ label: '보류를 뺀 도장', value: `${judged}건` }, { label: '고민한 시간의 중앙값', value: `${seconds}초` }]} />
+      <Prose text={text} id="behavior.0" />
       <div className="habits">{items.map((item) => (
         <section key={item.groups[0].label} className="card">
           <Status value={item.status} />

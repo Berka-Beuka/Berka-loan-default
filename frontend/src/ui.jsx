@@ -19,7 +19,7 @@ export function Row({ label, children }) {
   return <div className="row"><span>{label}</span><b>{children}</b></div>;
 }
 
-const STATUS = { valid: '검증됨', insignificant: '유효하지 않음', insufficient_sample: '표본 부족' };
+const STATUS = { valid: '검증됨', reversed: '반대 방향', insignificant: '유효하지 않음', insufficient_sample: '표본 부족' };
 export function Status({ value }) {
   return <span className={`status ${value}`}>{STATUS[value]}</span>;
 }

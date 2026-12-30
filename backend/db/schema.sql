@@ -1,4 +1,4 @@
--- 대출 심사 게임 표 7개 (docs/backend.md "DB 표"). 금액은 모두 만 원.
+-- 대출 심사 게임 표 8개 (docs/backend.md "DB 표"). 금액은 모두 만 원.
 -- 정답은 customer_answers에만 둔다. customers는 그대로 화면에 보내도 되는 값만 담는다.
 
 CREATE TABLE IF NOT EXISTS customers (
@@ -64,6 +64,15 @@ CREATE TABLE IF NOT EXISTS decisions (
     profit      INTEGER NOT NULL,
     PRIMARY KEY (game_id, customer_id),              -- 같은 고객에게 두 번 찍지 못한다
     FOREIGN KEY (game_id, day) REFERENCES game_days (game_id, day)
+);
+
+-- LLM이 쓴 리포트 글. 같은 리포트를 다시 열 때 또 만들지 않는다
+CREATE TABLE IF NOT EXISTS report_texts (
+    game_id TEXT NOT NULL REFERENCES games (id),
+    day     INTEGER NOT NULL,           -- 0이면 3일 종합
+    source  TEXT NOT NULL,              -- 글의 바탕이 된 사실의 해시. 달라지면 다시 쓴다
+    body    TEXT NOT NULL,              -- JSON {"summary", "items"}
+    PRIMARY KEY (game_id, day)
 );
 
 CREATE TABLE IF NOT EXISTS manual_items (

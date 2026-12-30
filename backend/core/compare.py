@@ -5,9 +5,23 @@ history는 고객 한 명당 고객 정보 + {"day", "event", "decision", "profi
 """
 from statistics import median
 
+import pandas as pd
+
 from backend.core.report import KOREAN, _compare
+from backend.core.rules import apply_rules, signals
 from backend.core.scoring import break_even_risk, score
 
+# 내 규칙과 AI가 무엇을 봤는지 비교할 묶음 (이름: 규칙에 쓰는 값, AI 모델의 입력)
+SIGNAL_GROUPS = {
+    "잔액 수준": ({"balance_now", "balance_avg_6m"}, {"balance_now", "bal_mean", "bal_min", "bal_max"}),
+    "잔액 추세": ({"balance_change"}, {"bal_slope_30d"}),
+    "입금과 출금": ({"monthly_income"}, {"monthly_income", "out_month_mean", "in_out_ratio", "months_no_income"}),
+    "대출 금액과 기간": ({"loan_amount", "monthly_payment", "duration_months"},
+                  {"loan_amount", "monthly_payment", "duration_months"}),
+    "상환 부담": ({"payment_burden"}, {"payment_burden"}),
+    "연체와 마이너스": ({"late_interest", "negative_months"}, {"sanction_cnt", "neg_balance_cnt"}),
+    "거래 기간": (set(), {"n_months"}),
+}
 VIEW_LABELS = {"balance_chart": "잔액 그래프", "transactions": "거래내역"}
 
 
@@ -35,6 +49,52 @@ def compare_ai(history: list[dict]) -> dict | None:
         "judged": len(judged),
         "agreed": sum(mine == a for mine, a in judged),  # 보류를 뺀 도장 중 AI와 같은 수
     }
+
+
+def duel(rules: dict, played_ids, pool: pd.DataFrame) -> dict | None:
+    """심사하지 않은 실제 고객 전원을 내 규칙과 AI가 각각 심사한 결과 (평소 점수). 규칙이나 AI 결과가 없으면 None.
+
+    실제 부실 비율(약 11%) 그대로라 전부 승인해도 이익이 난다. 그래서 '전부 승인'을 기준선으로 함께 준다.
+    """
+    pool = pool[~pool["loan_id"].isin(list(played_ids))]
+    if not rules["paths"] or pool.empty or pool["risk"].isna().any():
+        return None
+    bad = pool["default"] == 1
+    mine = apply_rules(rules, signals(pool))
+    ai = pd.Series(["reject" if r >= break_even_risk() else "approve" for r in pool["risk"]], index=pool.index)
+
+    def result(who, decision):
+        approved = decision == "approve"
+        return {"who": who, "profit": sum(score(d, bool(b)) for d, b in zip(decision, bad)),
+                "approved": int(approved.sum()), "missed_defaults": int((approved & bad).sum()),
+                "rejected_normals": int((~approved & ~bad).sum())}
+
+    differ = mine != ai
+    return {"customers": len(pool), "defaults": int(bad.sum()),
+            "sides": [result("me", mine), result("ai", ai), result("all", pd.Series("approve", index=pool.index))],
+            "differ": int(differ.sum()), "ai_right": int((differ & ((ai == "reject") == bad)).sum())}
+
+
+def focus(rules: dict, history: list[dict]) -> list[dict] | None:
+    """판단에서 각 묶음이 차지한 비중 (0~1). 나는 나무가 갈라질 때 줄어든 섞임, AI는 심사한 고객들의 SHAP 절댓값.
+
+    규칙이 갈라지지 않았거나 AI 결과가 없으면 None.
+    """
+    gains, nodes = {}, [rules.get("tree")]
+    while nodes:
+        node = nodes.pop()
+        if node and "feature" in node:
+            gains[node["feature"]] = gains.get(node["feature"], 0) + node["gain"]
+            nodes += [node["yes"], node["no"]]
+    if not sum(gains.values()) or any(not h["shap"] for h in history):
+        return None
+    effects = {name: sum(abs(h["shap"].get(name, 0)) for h in history) for name in history[0]["shap"]}
+    total = sum(effects.values())
+    if not total:
+        return None
+    share = lambda values, names: round(sum(v for k, v in values.items() if k in names) / sum(values.values()), 3)
+    return [{"label": label, "me": share(gains, mine), "ai": share(effects, ai)}
+            for label, (mine, ai) in SIGNAL_GROUPS.items()]
 
 
 def customer_map(history: list[dict]) -> list[dict]:

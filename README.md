@@ -26,7 +26,9 @@ npm run build
 cd ..
 ```
 
-`03.train.py`를 건너뛰어도 게임은 되지만, 리포트에서 AI 비교와 복합 조건이 빠집니다. 이미 만든 `game.db`가 있어도 코드를 새로 받으면 `03.train.py`와 `setup_db`를 다시 실행하세요. 플레이 기록은 남습니다.
+`03.train.py`를 건너뛰어도 게임은 되지만, 리포트에서 AI 비교와 SHAP 분석이 빠집니다. 이미 만든 `game.db`가 있어도 코드를 새로 받으면 `03.train.py`와 `setup_db`를 다시 실행하세요. 플레이 기록은 남습니다.
+
+리포트의 글을 AI로 쓰려면 `.env.example`을 `.env`로 복사하고 `OPENAI_API_KEY`에 키를 넣습니다. `.env`는 git에 올라가지 않습니다. 키가 없으면 해설 없이 수치와 그래프만 나옵니다.
 
 ### 2. 게임 켜기
 
@@ -45,7 +47,7 @@ cd frontend
 npm run dev
 
 # 테스트 (Berka 데이터 없이 돌아감)
-python -m unittest backend.core.test_events backend.core.test_game backend.core.test_rules backend.core.test_report backend.core.test_compare backend.db.test_db backend.db.test_game_store backend.app.test_api
+python -m unittest backend.core.test_events backend.core.test_game backend.core.test_rules backend.core.test_report backend.core.test_compare backend.core.test_blindspot backend.core.test_writer backend.db.test_db backend.db.test_game_store backend.app.test_api
 
 # 화면 없이 터미널에서 게임하기
 python -m backend.demo --days 3 --seed 7
@@ -78,18 +80,26 @@ flowchart LR
 
 | 화면 | 내용 |
 | --- | --- |
-| AI 분석 | 도장 기록으로 의사결정나무를 학습해 찾은 내 판단 규칙과, 그 규칙을 심사하지 않은 실제 고객에게 적용한 결과 |
-| 결과와 오답노트 | 결과별 손익, 틀린 고객의 AI 위험도와 주요 요인(SHAP) |
-| 핵심 항목 | 규칙별 검증 결과, 놓치기 쉬운 복합 조건, 정상 고객을 거절한 기회비용, 판단 편향 |
-| AI와 비교 | 같은 고객을 심사한 나와 AI의 혼동 행렬과 손익 |
+| AI 분석 | 도장 기록으로 의사결정나무를 학습해 추정한 내 판단 규칙(나무 그림)과, 그 규칙을 심사하지 않은 실제 고객에게 적용한 결과 |
+| 결과와 총평 | 결과별 손익과 AI 코치(LLM)의 총평 |
+| 숨은 신호 | 내 규칙이 승인할 고객 중 부실이 몰린 조건, 거절할 고객 중 정상이 몰린 조건. 겉보기에 비슷한데 결과가 갈린 두 고객 |
+| 오답 분석 | 틀린 고객마다 XGBoost 위험도와 거절 기준, SHAP 막대그래프 |
+| 나 vs AI | 심사하지 않은 실제 고객 전원을 내 규칙과 XGBoost가 각각 심사한 결과, 무엇을 보고 판단했는지, 내가 심사한 고객의 혼동 행렬 |
+| 내 규칙 | 규칙 나무와 규칙별 검증 결과 |
+| 판단 편향 | 치우침, 이벤트별 부실 방어, 정상 고객을 거절한 기회비용 |
 | 고객 분포도 | 지금 잔액과 상환 부담으로 본 고객들의 실제 결과 |
-| 내 심사 습관 | 펼쳐 본 자료와 고민한 시간에 따른 정답률 |
+| 심사 습관 | 펼쳐 본 자료와 고민한 시간에 따른 정답률 |
 
 3판을 모두 마치면 같은 내용을 30명 전체로 모은 **3일 종합 리포트**가 나옵니다. DAY별 손익과 맞힌 건수, 3일치 오답노트를 함께 보여 줍니다.
 
-규칙과 습관에는 세 가지 상태를 붙입니다.
+**숨은 신호는 찾은 고객과 확인한 고객이 다릅니다.** 화면의 값 하나가 아니라 값들의 비율(예: 가장 적었던 달의 잔액 ÷ 매달 갚을 돈)만 후보로 씁니다. 심사하지 않은 실제 고객을 반으로 나눠 한쪽에서 조건을 찾고, 다른 쪽에서 Fisher 검정으로 확인합니다. 화면의 수치는 모두 확인한 쪽의 값입니다.
+
+**글은 LLM이 쓰고, 숫자는 서버가 계산합니다.** 정해진 문장에 수치를 끼워 넣지 않고, OpenAI 모델(기본 `gpt-6-luna`)이 그 플레이어의 분석 결과를 읽고 해설을 씁니다. 근거에 없는 숫자가 들어간 글은 한 번 다시 쓰게 하고, 그래도 틀리면 버립니다. 글이 없는 자리에는 수치와 그래프만 남습니다. 숫자가 아닌 표현까지 자동으로 검사하지는 못합니다. 심사 결과의 수치와 예시 고객의 잔액이 OpenAI로 전송되며, 닉네임과 고객 이름은 보내지 않습니다.
+
+규칙과 습관에는 네 가지 상태를 붙입니다.
 
 - **검증됨**: 우연으로 보기 어려운 차이가 있음
+- **반대 방향**: 뚜렷한 차이가 있지만 기대와 거꾸로임 (예: 거절 규칙에 걸린 고객이 오히려 더 안전함)
 - **유효하지 않음**: 우연과 구분되지 않음
 - **표본 부족**: 비교할 건수가 10건 미만이거나 한쪽에 고객이 없음
 
@@ -146,6 +156,7 @@ flowchart LR
 | 데이터 준비 | pandas, scikit-learn, XGBoost, SHAP | Berka 정리, 위험 신호 계산, AI 학습 |
 | 저장소 | SQLite | 고객, 정답, 플레이 기록 보관 |
 | 게임 서버 | FastAPI | 고객 내주기, 채점, 규칙 찾기, 리포트 |
+| 리포트 글 | OpenAI API | 계산된 사실로 총평과 설명 쓰기 |
 | 화면 | React (Vite) | 서버가 준 값을 보여 주기 |
 
 고객 정보와 정답은 서로 다른 표에 저장하고, 정답은 한 판의 심사가 끝난 뒤 리포트에서만 보냅니다.
@@ -157,7 +168,7 @@ Berka-loan-default/
 ├── backend/
 │   ├── core/               # 고객 뽑기, 이벤트, 채점, 규칙 찾기, 리포트 계산
 │   ├── db/                 # 표 만들기, 게임 저장과 조회
-│   ├── app/                # FastAPI 서버 (API 7개)
+│   ├── app/                # FastAPI 서버 (API 9개)
 │   └── demo.py             # 터미널 시연
 ├── frontend/               # React 화면
 ├── config/                 # 이벤트, 점수, 매뉴얼 문구, 지어낸 이름과 사연

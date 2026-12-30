@@ -58,7 +58,7 @@ class DbTest(unittest.TestCase):
     def test_tables(self):
         tables = {r["name"] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.assertEqual(tables, {"customers", "customer_answers", "games", "game_days",
-                                  "decisions", "manual_items", "event_scores"})
+                                  "decisions", "manual_items", "event_scores", "report_texts"})
 
     def test_customers_have_no_answer(self):
         # 화면 명세(docs/화면목록.md)에 있는 칸만 있어야 한다. 칸을 늘릴 때 정답이 새지 않는지 확인할 것

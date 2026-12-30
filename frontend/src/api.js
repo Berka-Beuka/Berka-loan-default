@@ -22,4 +22,6 @@ export const getCustomers = (game, day) => request(`/games/${game}/days/${day}/c
 export const saveDecision = (game, body) => request(`/games/${game}/decisions`, body);
 export const getReport = (game, day) => request(`/games/${game}/days/${day}/report`);
 export const getTotalReport = (game) => request(`/games/${game}/report`);
+// LLM이 쓴 리포트 글. day가 없으면 3일 종합
+export const getReportText = (game, day) => request(day ? `/games/${game}/days/${day}/report/text` : `/games/${game}/report/text`);
 export const addManualItem = (game, day, text) => request(`/games/${game}/manual-items`, { day, text });

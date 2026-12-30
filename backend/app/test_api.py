@@ -3,10 +3,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from backend.app.main import app, get_conn
+from backend.core import writer
 from backend.db.setup_db import connect, create_tables
 from backend.db.test_game_store import ANSWER_KEYS, by_balance, fill_customers
 
@@ -76,6 +78,9 @@ class ApiTest(unittest.TestCase):
             added = self.client.post(f"{self.game}/manual-items", json={"day": day, "text": f"{day}일차 문구"})
             self.assertEqual(added.status_code, 201)
         self.assertTrue(report["is_last_day"])
+        with patch.object(writer, "settings", return_value=("", "")):  # 키가 없어도 게임은 된다
+            for path in ("days/3/report/text", "report/text"):
+                self.assertEqual(self.client.get(f"{self.game}/{path}").json(), {"status": "off", "summary": "", "items": {}})
         total = self.client.get(f"{self.game}/report").json()
         self.assertNotIn("loan_id", all_keys(total))
         # 첫날부터 세는 값은 마지막 날 리포트와 같다

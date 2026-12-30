@@ -89,6 +89,16 @@ def get_total_report(game_id: str, conn: Conn):
     return game_store.get_total_report(conn, game_id)
 
 
+@app.get("/games/{game_id}/days/{day}/report/text")
+def get_report_text(game_id: str, day: int, conn: Conn):
+    return game_store.get_report_text(conn, game_id, day)
+
+
+@app.get("/games/{game_id}/report/text")
+def get_total_report_text(game_id: str, conn: Conn):
+    return game_store.get_report_text(conn, game_id)
+
+
 @app.post("/games/{game_id}/manual-items", status_code=201)
 def add_manual_item(game_id: str, body: ManualItem, conn: Conn):
     return game_store.add_manual_item(conn, game_id, body.day, body.text)

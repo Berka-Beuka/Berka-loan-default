@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from backend.core.rules import FEATURES, evaluate_rules, find_rules
+from backend.core.rules import BASIC, evaluate_rules, find_rules, matched_rules, signals
 
 # 지어낸 고객 400명. 지금 잔액이 150 이하인 고객에 부실이 몰려 있다 (40% / 5%)
 rng = np.random.default_rng(0)
@@ -22,7 +22,7 @@ POOL["default"] = (rng.random(400) < np.where(POOL["balance_now"] <= 150, 0.4, 0
 
 def play(n, decide):
     """앞에서부터 n명에게 decide(고객)가 돌려주는 도장을 찍은 기록."""
-    return [{**{f: c[f] for f in FEATURES}, "decision": decide(c)} for c in POOL.head(n).to_dict("records")]
+    return [{**{f: c[f] for f in BASIC}, "decision": decide(c)} for c in POOL.head(n).to_dict("records")]
 
 
 def by_balance(c):
@@ -69,16 +69,52 @@ class RulesTest(unittest.TestCase):
 
     def test_rules_cover_everyone_once(self):
         # 기준 없이 찍어도 모든 고객이 규칙 하나에만 걸려야 한다
+        X = signals(POOL)
         for seed in range(20):
             r = np.random.default_rng(seed)
             result = find_rules(play(30, lambda c: r.choice(["approve", "reject"])))
             hits = sum(
                 np.logical_and.reduce([
-                    (POOL[f] > (-np.inf if low is None else low)) & (POOL[f] <= (np.inf if high is None else high))
+                    (X[f] > (-np.inf if low is None else low)) & (X[f] <= (np.inf if high is None else high))
                     for f, (low, high) in path["ranges"].items()
                 ]).astype(int) for path in result["paths"]
             )
             self.assertTrue((hits == 1).all(), seed)
+
+    def test_tree_matches_rules(self):
+        """나무 그림의 끝 갈래가 규칙과 하나씩 짝이 맞고, 도장 수를 모두 더하면 학습에 쓴 수와 같다."""
+        for seed in range(20):
+            r = np.random.default_rng(seed)
+            history = play(30, lambda c: r.choice(["approve", "reject"]))
+            result, leaves, nodes = find_rules(history), [], []
+            nodes.append(result["tree"])
+            while nodes:
+                node = nodes.pop()
+                if "decision" in node:
+                    leaves.append(node)
+                else:
+                    self.assertGreaterEqual(node["gain"], 0)
+                    nodes += [node["yes"], node["no"]]
+            self.assertEqual(sorted(leaf["rule"] for leaf in leaves), list(range(len(result["paths"]))))
+            self.assertEqual(sum(leaf["approve"] + leaf["reject"] for leaf in leaves), 30)
+            for leaf in leaves:
+                path = result["paths"][leaf["rule"]]
+                self.assertEqual((leaf["decision"], leaf["approve"] + leaf["reject"]), (path["decision"], path["count"]))
+            self.assertNotIn(None, matched_rules(result, history))
+
+    def test_derived_signals(self):
+        """상환 부담이나 연체 기록으로만 판단해도 그 규칙을 찾는다."""
+        late = [{"label": "연체 이자", "amount": -1}]
+        pool = POOL.assign(balance_avg_6m=100.0, balance_series=[[1.0, 1.0]] * 400,
+                           transactions=[late if i % 3 == 0 else [] for i in range(400)]).head(30)
+        for decide, text in ((lambda c: c["transactions"] == [], "최근 거래에 연체 이자가 있으면 거절"),
+                             (lambda c: c["monthly_payment"] / c["monthly_income"] <= 0.2, "입금액 대비 갚을 돈이 20% 이하이면 승인")):
+            history = [{**c, "decision": "approve" if decide(c) else "reject"} for c in pool.to_dict("records")]
+            result = find_rules(history)
+            self.assertEqual(result["match_rate"], 1.0)
+            self.assertIn(text, result["rules"])
+        no_income = signals(pool.assign(monthly_income=0.0))
+        self.assertTrue(np.isfinite(no_income.to_numpy()).all())
 
     def test_evaluate(self):
         rules = find_rules(play(30, by_balance))
@@ -87,6 +123,11 @@ class RulesTest(unittest.TestCase):
         self.assertLess(result["default_rate"], result["base_rate"])
         self.assertEqual(result["verdicts"], ["유효", "유효"])
         json.dumps(result)
+
+    def test_reversed_rule(self):
+        """안전한 고객을 거절하고 위험한 고객을 승인하면 우연이 아니라 반대 방향이라고 알린다."""
+        rules = find_rules(play(30, lambda c: "reject" if by_balance(c) == "approve" else "approve"))
+        self.assertEqual(evaluate_rules(rules, played_ids=range(30), pool=POOL)["verdicts"], ["반대 방향", "반대 방향"])
 
     def test_profit_uses_game_ratio(self):
         # 전부 승인: 정상 7명 × 100 + 부실 3명 × -500 = -800
