@@ -94,7 +94,7 @@ flowchart LR
 
 ## 데이터
 
-[Berka 데이터셋(PKDD'99 Financial)](https://relational.fit.cvut.cz/dataset/Financial)의 대출 682건을 씁니다.
+[Berka 데이터셋(PKDD'99 Financial)](https://www.kaggle.com/datasets/marceloventura/the-berka-dataset)의 대출 682건을 씁니다.
 
 | 항목 | 값 |
 | --- | --- |
