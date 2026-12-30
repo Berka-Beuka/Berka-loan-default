@@ -10,7 +10,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from backend.db.setup_db import connect, create_tables, load_customers, make_personas, summarize_account
+from backend.db.setup_db import (connect, create_tables, load_ai_scores, load_customers, make_personas,
+                                 summarize_account)
 
 
 def make_trans(account_id, rows, loan_date="2000-07-01"):
@@ -87,6 +88,25 @@ class DbTest(unittest.TestCase):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0], 1)
         self.assertEqual(self.conn.execute(
             "SELECT risk FROM customer_answers WHERE customer_id = 'C001'").fetchone()[0], 0.3)
+
+    def test_ai_scores_go_to_the_right_loan(self):
+        self.play()
+        scores = pd.DataFrame({"loan_id": [5002, 5001], "risk": [0.7, 0.1],
+                               "shap_balance_now": [0.9, -0.4], "shap_bal_min": [0.2, 0.0]})
+        load_ai_scores(self.conn, scores)
+        rows = self.conn.execute("SELECT loan_id, risk, shap FROM customer_answers ORDER BY loan_id").fetchall()
+        self.assertEqual([(r["loan_id"], r["risk"], json.loads(r["shap"])) for r in rows], [
+            (5001, 0.1, {"balance_now": -0.4, "bal_min": 0.0}),
+            (5002, 0.7, {"balance_now": 0.9, "bal_min": 0.2})])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0], 1)
+
+    def test_ai_scores_for_other_customers_are_rejected(self):
+        for loan_ids in ([5001], [5001, 9999], [5001, 5001]):
+            scores = pd.DataFrame({"loan_id": loan_ids, "risk": 0.5, "shap_balance_now": 0.1})
+            with self.subTest(loan_ids=loan_ids), self.assertRaises(ValueError):
+                load_ai_scores(self.conn, scores)
+        self.assertEqual(self.conn.execute(
+            "SELECT COUNT(*) FROM customer_answers WHERE risk IS NOT NULL").fetchone()[0], 0)
 
 
 class ConnectTest(unittest.TestCase):

@@ -3,7 +3,8 @@
     python -m backend.db.setup_db
 
 먼저 notebooks/01.preprocess.py, 02.features.py를 실행해야 한다.
-다시 실행하면 고객 정보만 새로 고치고 플레이 기록과 AI 위험도는 남긴다.
+03.train.py까지 실행했으면 AI 위험도와 SHAP도 넣는다. 안 했으면 그 칸은 건드리지 않는다.
+다시 실행하면 고객 정보와 AI 결과만 새로 고치고 플레이 기록은 남긴다.
 표 구조(schema.sql)를 바꿨을 때는 data/processed/game.db를 지우고 다시 실행한다.
 """
 import json
@@ -145,6 +146,21 @@ def load_customers(conn, features: pd.DataFrame, trans: pd.DataFrame):
         upsert(conn, "customer_answers", "customer_id", answers)
 
 
+def load_ai_scores(conn, scores: pd.DataFrame):
+    """03.train.py 결과를 customer_answers의 risk, shap 칸에 넣는다.
+
+    shap은 {"balance_now": -0.34, ...}. 양수면 위험을 높인 신호, 음수면 낮춘 신호 (로그 오즈).
+    """
+    in_db = {r[0] for r in conn.execute("SELECT loan_id FROM customer_answers WHERE loan_id IS NOT NULL")}
+    if len(scores) != len(in_db) or set(scores["loan_id"]) != in_db:
+        raise ValueError("ai_scores.csv와 DB의 고객이 다릅니다. notebooks/03.train.py를 다시 실행하세요.")
+    signals = [c for c in scores.columns if c.startswith("shap_")]
+    rows = [(row["risk"], json.dumps({c.removeprefix("shap_"): row[c] for c in signals}), row["loan_id"])
+            for row in scores.to_dict("records")]
+    with conn:
+        conn.executemany("UPDATE customer_answers SET risk = ?, shap = ? WHERE loan_id = ?", rows)
+
+
 def main():
     features = pd.read_csv(PROCESSED_DIR / "features.csv")
     trans = pd.read_csv(PROCESSED_DIR / "trans_before_loan.csv",
@@ -153,10 +169,17 @@ def main():
     try:
         create_tables(conn)
         load_customers(conn, features, trans)
+        scores_path = PROCESSED_DIR / "ai_scores.csv"
+        if scores_path.exists():
+            load_ai_scores(conn, pd.read_csv(scores_path))
+        else:
+            print("ai_scores.csv가 없어 AI 위험도는 넣지 않았습니다. (notebooks/03.train.py)")
         n, bad = conn.execute("SELECT COUNT(*), SUM(is_default) FROM customers "
                               "JOIN customer_answers ON customer_id = id WHERE is_virtual = 0").fetchone()
         assert (n, bad) == (682, 76), f"고객 {n}명, 부실 {bad}명 (682명, 76명이어야 함)"
-        print(f"저장 완료: {DB_PATH} (고객 {n}명, 부실 {bad}명)")
+        n_ai = conn.execute("SELECT COUNT(*) FROM customer_answers "
+                            "WHERE risk IS NOT NULL AND shap IS NOT NULL").fetchone()[0]
+        print(f"저장 완료: {DB_PATH} (고객 {n}명, 부실 {bad}명, AI 위험도 {n_ai}명)")
     finally:
         conn.close()
 

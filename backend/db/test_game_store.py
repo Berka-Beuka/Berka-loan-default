@@ -71,7 +71,7 @@ class GameStoreTest(unittest.TestCase):
             self.assertEqual(sum(r["profit"] for r in report["results"]), expected)
             self.assertEqual(report["wrong_notes"], [])  # 잔액만 보면 다 맞는 가짜 고객
             self.assertEqual(report["auto_result"]["customers"], 200 - 10 * day)
-            self.assertEqual({f["verdict"] for f in report["rule_feedback"]}, {"유효"})
+            self.assertEqual({f["status"] for f in report["rule_feedback"]}, {"valid"})
         self.assertTrue(report["is_last_day"])
         self.assertEqual(tuple(self.conn.execute("SELECT current_day, total_profit FROM games").fetchone()), (3, total))
 
@@ -126,6 +126,19 @@ class GameStoreTest(unittest.TestCase):
         self.assertLessEqual({r["label"] for r in report["results"]},
                              {"만기가 지나도 못 갚음", "갚는 도중 연체", "정상 고객을 거절함"})
 
+    def test_ai_result_in_report(self):
+        shap = {"balance_now": 0.9, "monthly_payment": 0.4, "sanction_cnt": 2.0}
+        self.conn.execute("UPDATE customer_answers SET risk = 0.6, shap = ? WHERE is_default = 1", (json.dumps(shap),))
+        self.conn.commit()
+        self.play_day(1, lambda c: "approve")
+        report = get_report(self.conn, self.game, 1)
+        self.assertEqual(set(report["key_items"]), {"hidden_combos", "opportunity_cost", "judgment_shift"})
+        self.assertEqual([c["count"] for c in report["basic_checklist"]], [0, 0])
+        self.assertTrue(report["wrong_notes"])
+        for note in report["wrong_notes"]:
+            self.assertIn("AI 위험도 60.0%", note["note"])
+            self.assertTrue(note["note"].endswith("위험을 높인 요인: 지금 잔액 + 매달 갚을 돈"))
+
     def test_same_stamp_and_tendency(self):
         self.play_day(1, lambda c: "approve")
         self.assertEqual(get_report(self.conn, self.game, 1)["rules"]["kind"], "all_same")
@@ -134,7 +147,7 @@ class GameStoreTest(unittest.TestCase):
         self.play_day(1, lambda c: next(holds))
         report = get_report(self.conn, self.game, 1)
         self.assertEqual((report["rules"]["kind"], report["auto_result"]), ("tendency", None))
-        self.assertIsNone(report["rule_feedback"][0]["verdict"])
+        self.assertEqual(report["rule_feedback"][0]["status"], "insufficient_sample")  # 보류를 빼면 8건
 
     def test_old_report_does_not_change(self):
         self.play_day(1)
