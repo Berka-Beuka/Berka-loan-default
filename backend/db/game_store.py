@@ -18,7 +18,7 @@ from contextlib import contextmanager
 
 import pandas as pd
 
-from backend.core.daily_events import get_news, pick_events
+from backend.core.daily_events import MANUAL, get_news, pick_events
 from backend.core.events import EVENTS, apply_event
 from backend.core.report import basic_checklist, describe_rules, key_items, wrong_note
 from backend.core.rules import evaluate_rules, find_rules
@@ -79,6 +79,7 @@ def get_day(conn, game_id: str, day: int) -> dict:
         "day": day,
         "boss_line": _boss_line(conn, game_id, day),
         "event": get_news(row["event"]),
+        "manual": MANUAL,  # 기본 매뉴얼 (config/manual.json)
         "added_manual": [r["text"] for r in added],  # 전날까지 플레이어가 추가한 문구
         **_progress(conn, game_id, day),
     }

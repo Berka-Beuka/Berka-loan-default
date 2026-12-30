@@ -1,7 +1,15 @@
-"""날마다 적용할 경제 이벤트를 뽑고, 뉴스 화면에 보일 문구를 준다."""
+"""날마다 적용할 경제 이벤트를 뽑고, 뉴스와 매뉴얼 화면에 보일 문구를 준다."""
+import json
+from pathlib import Path
+
 import numpy as np
 
 from backend.core.events import EVENTS
+
+# 기본 매뉴얼 [{"title", "desc"}, ...]. 날짜나 이벤트와 상관없이 같다
+MANUAL = json.loads(
+    (Path(__file__).parents[2] / "config" / "manual.json").read_text(encoding="utf-8")
+)
 
 
 def pick_events(seed: int) -> list[str]:
